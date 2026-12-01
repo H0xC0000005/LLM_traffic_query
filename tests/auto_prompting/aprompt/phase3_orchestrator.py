@@ -3,7 +3,9 @@ from __future__ import annotations
 import csv
 from copy import deepcopy
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 from uuid import uuid4
 
@@ -28,8 +30,9 @@ class Phase3Orchestrator:
     the phase-1+2 assembler template, and the task-specific variable file needed
     to render the assembler prompt.
 
-    The assembler is intentionally called in a fresh session with the same input
-    contract as phase 2. It only sees the merged current source-of-truth artifacts.
+    When assembly is needed, the assembler uses a fresh session with the phase-2
+    contract and merged current artifacts. Opt-in unchanged reuse preserves the
+    qualified source and mapping exactly when every expert retains its code.
     """
 
     def __init__(
@@ -47,6 +50,7 @@ class Phase3Orchestrator:
         output_dir: str | Path,
         interactive: bool = True,
         enable_assembler_web_search: bool = False,
+        reuse_unchanged_assembly: bool = False,
     ) -> None:
         self.phase12_run_dir = Path(phase12_run_dir)
         self.expert_stats_csv = Path(expert_stats_csv)
@@ -60,6 +64,7 @@ class Phase3Orchestrator:
         self.output_dir = Path(output_dir)
         self.interactive = interactive
         self.enable_assembler_web_search = enable_assembler_web_search
+        self.reuse_unchanged_assembly = reuse_unchanged_assembly
 
         self.evaluator_templates = TemplateStore(load_yaml(self.evaluator_template_path))
         self.expert_templates = TemplateStore(load_yaml(self.expert_template_path))
@@ -485,6 +490,8 @@ class Phase3Orchestrator:
     def _assemble_feature_function(self) -> dict[str, Any]:
         if not self.updated_expert_feature_plans or not self.updated_expert_code_pieces:
             raise RuntimeError("Updated expert artifacts must exist before assembly.")
+        if self.reuse_unchanged_assembly and self._all_experts_unchanged():
+            return self._reuse_qualified_assembly()
         context = self._base_context() | {
             "expert_topic_mapping_yaml": dump_yaml(self.final_topics),
             "expert_feature_plans_yaml": dump_yaml(self._expert_feature_plans_for_assembler()),
@@ -503,6 +510,43 @@ class Phase3Orchestrator:
         except Exception as exc:
             self._log_failure(call_id, "assembler", None, "assembler.assemble_feature_function", messages, result.text, exc)
             raise
+
+    def _all_experts_unchanged(self) -> bool:
+        return (
+            set(self.expert_corrections) == set(self.mapping_by_expert)
+            and bool(self.expert_corrections)
+            and all(record.get("correction_decision") == "no_change"
+                    and record.get("reuse_previous_code") is True
+                    for record in self.expert_corrections.values())
+            and self.updated_expert_feature_plans == self.expert_feature_plans
+            and self.updated_expert_code_pieces == self.expert_code_pieces
+        )
+
+    def _reuse_qualified_assembly(self) -> dict[str, Any]:
+        source = self.phase12_run_dir / "assembled_feature_function.py"
+        mapping = self.phase12_run_dir / "expert_feature_mapping.yaml"
+        source_bytes, mapping_bytes = source.read_bytes(), mapping.read_bytes()
+        if load_yaml(mapping) != self.expert_feature_mapping:
+            raise ValueError("The qualified mapping changed during statistical correction.")
+        result = validate_assembler_result({
+            "feature_engineering_function_code": source_bytes.decode("utf-8"),
+            "expert_feature_mapping": deepcopy(self.expert_feature_mapping),
+            "assembly_notes": {
+                "assumptions": ["All expert plans and code are unchanged; retain the qualified assembly byte for byte."],
+                "unresolved_items": [],
+            },
+        })
+        copyfile(source, self.output_dir / "assembled_feature_function.py")
+        copyfile(mapping, self.output_dir / "expert_feature_mapping.yaml")
+        write_yaml(self.output_dir / "assembly_reuse.yaml", {
+            "reason": "All final expert decisions are no_change, and all expert records are identical.",
+            "source_path": str(source), "source_sha256": sha256(source_bytes).hexdigest(),
+            "mapping_path": str(mapping), "mapping_sha256": sha256(mapping_bytes).hexdigest(),
+            "assembler_called": False,
+        })
+        write_yaml(self.output_dir / "assembler_result.yaml", result)
+        self.assembler_result = result
+        return result
 
     def _expert_feature_plans_for_assembler(self) -> dict[str, dict[str, Any]]:
         return {
@@ -630,6 +674,7 @@ class Phase3Orchestrator:
                 "task_variables_path": str(self.task_variables_path),
                 "interactive": self.interactive,
                 "enable_assembler_web_search": self.enable_assembler_web_search,
+                "reuse_unchanged_assembly": self.reuse_unchanged_assembly,
             },
         )
 

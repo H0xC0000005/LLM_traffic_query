@@ -1,0 +1,37 @@
+# Qualify the scene-streamed scorer on fixed official validation samples.
+version: 1
+
+variables:
+  python_semanticurban: '__SET_NUMPY_SCIPY_SKLEARN_PYTHON__'
+  semanticurban_root: '__SET_CORRECTED_NPY_05_PACKAGE__'
+  semanticurban_samples: '${repo}/temp_content/semanticurban_data/validation_scale_samples.json'
+  prior_validation_job: '${repo}/launch_runs/semanticurban_m4/20261130T093525Z_10a43ed9/jobs/semanticurban-validation-pilot'
+
+jobs:
+  - id: semanticurban-validation-scale
+    stage: semanticurban.development
+    wall_timeout_seconds: 3600
+    script: '${repo}/experiments/semanticurban/run_validation_scale.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    args:
+      --dataset-root: '${semanticurban_root}'
+      --sample-manifest: '${semanticurban_samples}'
+      --previous-pilot: '${prior_validation_job}/results/held_out_score.json'
+      --previous-features: '${prior_validation_job}/inputs/02_features.py'
+      --output-dir: '${job_dir}/results'
+    inputs:
+      - '${semanticurban_root}'
+      - '${semanticurban_samples}'
+      - '${prior_validation_job}/results/held_out_score.json'
+      - '${prior_validation_job}/inputs/02_features.py'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/features.py'
+      - '${repo}/experiments/semanticurban/run_specialist_pilot.py'
+    outputs:
+      fit_report: '${job_dir}/results/fit.json'
+      parity_report: '${job_dir}/results/parity.json'
+      timing_report: '${job_dir}/results/timing.json'
+      score_report: '${job_dir}/results/validation.json'

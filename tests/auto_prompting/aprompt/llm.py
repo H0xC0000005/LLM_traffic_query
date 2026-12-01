@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
+from pathlib import Path
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -39,6 +41,8 @@ class OpenAIResponsesClient(LLMClient):
         temperature: float | None = None,
         max_output_tokens: int | None = None,
         store: bool = False,
+        *,
+        reasoning_effort: str | None = None,
     ) -> None:
         from openai import OpenAI
 
@@ -64,10 +68,14 @@ class OpenAIResponsesClient(LLMClient):
             self.model = model
             if self.model_meta is None:
                 self.reasoning = None
+        if reasoning_effort is not None:
+            self.reasoning = {**(self.reasoning or {}), "effort": reasoning_effort}
 
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.store = store
+        self.usage_log_path = os.environ.get("APROMPT_USAGE_LOG")
+        self.completed_requests = 0
 
     def generate(self, messages: list[Message],     
                  *,
@@ -88,10 +96,41 @@ class OpenAIResponsesClient(LLMClient):
             kwargs["tools"] = tools
 
         response = self.client.responses.create(**kwargs)
+        self.completed_requests += 1
+        if self.usage_log_path:
+            self._record_usage(response)
         text = getattr(response, "output_text", None)
         if text is None:
             text = str(response)
         return LLMResult(text=text, raw=response, provider="openai", model=self.model)
+
+    def _record_usage(self, response: Any) -> None:
+        """Persist response accounting only when explicitly enabled for a run."""
+        from .io_utils import append_jsonl
+
+        usage = getattr(response, "usage", None)
+        if hasattr(usage, "model_dump"):
+            usage = usage.model_dump(mode="json")
+        searches = []
+        for item in getattr(response, "output", None) or []:
+            if getattr(item, "type", None) == "web_search_call":
+                action = getattr(item, "action", None)
+                searches.append({
+                    "id": getattr(item, "id", None),
+                    "status": getattr(item, "status", None),
+                    "action_type": getattr(action, "type", None),
+                })
+        append_jsonl(Path(self.usage_log_path), {
+            "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
+            "process_id": os.getpid(), "completed_request_index": self.completed_requests,
+            "response_id": getattr(response, "id", None),
+            "request_id": getattr(response, "_request_id", None),
+            "requested_model": self.model, "response_model": getattr(response, "model", None),
+            "reasoning": self.reasoning, "max_output_tokens": self.max_output_tokens,
+            "status": getattr(response, "status", None), "usage": usage,
+            "web_search_calls": searches,
+            "transport_attempts": None,
+        })
 
 
 class DryRunClient(LLMClient):

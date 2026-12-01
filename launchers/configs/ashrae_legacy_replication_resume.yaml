@@ -1,0 +1,62 @@
+# Resume only the unfinished outer stage; inputs include the completed inner evidence.
+version: 1
+
+variables:
+  legacy_replication_results: '__SET_UNIQUE_SHORT_RESULTS_DIRECTORY__'
+  legacy_failed_job: '${repo}/launch_runs/ashrae_legacy_replication/20261201T054032Z_42bdbc62/jobs/ashrae-paper-expert-four-fold'
+  legacy_partial_model: '${repo}/launch_runs/e4a90c8f7/models/lgbmcv_20261201_134033_lr0.05_L63_minleaf500_expert_f4_first180_eval45_step45_tail14_supNoBid__s155_exp3_cv_base'
+
+jobs:
+  - id: ashrae-paper-fold4-resume
+    stage: ashrae.legacy-replication-recovery
+    script: '${repo}/temp_content/milestones/m3_archive_parity/resume_legacy_ashrae_fold4.py'
+    cwd: '${repo}'
+    python: '${python_energy}'
+    wall_timeout_seconds: 7200
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: '1'
+    args:
+      --failed-job: '${legacy_failed_job}'
+      --partial-model-dir: '${legacy_partial_model}'
+      --output-root: '${legacy_replication_results}'
+      --run: true
+    inputs:
+      - '${repo}/temp_content/milestones/m3_archive_parity/resume_legacy_ashrae_fold4.py'
+      - '${legacy_failed_job}/status.json'
+      - '${legacy_failed_job}/entry.json'
+      - '${legacy_failed_job}/resolved.json'
+      - '${legacy_failed_job}/stdout.log'
+      - '${legacy_failed_job}/stderr.log'
+      - '${legacy_failed_job}/inputs/extractor.py'
+      - '${legacy_partial_model}'
+      - '${repo}/tests/energy_prediction/train_tree_lgbm_registry_cv.py'
+      - '${repo}/tests/energy_prediction/supplementary_feature_expert.py'
+      - '${repo}/tests/energy_prediction/supplementary_feature_registry.py'
+      - '${repo}/tests/energy_prediction/utility.py'
+      - '${repo}/temp_content/milestones/m3_archive_parity/legacy_four_fold_preflight.json'
+    outputs:
+      recovery_manifest: '${legacy_replication_results}/recovery_manifest.json'
+      recovery_status: '${legacy_replication_results}/recovery_status.json'
+      cv_summary:
+        glob: '${legacy_replication_results}/models/*/cv_summary.json'
+        one: true
+      arguments:
+        glob: '${legacy_replication_results}/models/*/train_args_and_params.json'
+        one: true
+      fold_metrics_table:
+        glob: '${legacy_replication_results}/models/*/cv_fold_metrics.csv'
+        one: true
+      fold_metrics:
+        glob: '${legacy_replication_results}/models/*/fold_*/fold_metrics.json'
+      fold_models:
+        glob: '${legacy_replication_results}/models/*/fold_*/lgbm_model.txt'
+      feature_manifests:
+        glob: '${legacy_replication_results}/models/*/fold_*/feature_manifest.json'
+      feature_caches:
+        glob: '${legacy_replication_results}/models/*/fold_*/expert_feature_cache.pkl'
+      early_stopping_curves:
+        glob: '${legacy_replication_results}/models/*/fold_*/inner_evals_result.json'
+      tensorboard_curves:
+        glob: '${legacy_replication_results}/tb_lgbm/*/fold_*/inner_tail/events.out.tfevents.*'

@@ -1,0 +1,89 @@
+# Replay the reference expert's saved four-fold learner recipe with the current integrated source.
+version: 1
+
+variables:
+  legacy_energy_root: '${repo}/tests/energy_prediction'
+  legacy_energy_data: '${legacy_energy_root}/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features'
+  legacy_energy_runner: '${legacy_energy_root}/train_tree_lgbm_registry_cv.py'
+  legacy_expert_archive: '${legacy_energy_root}/results/models/lgbmcv_20260420_152317_lr0.05_L63_minleaf500_expert_f4_first180_eval45_step45_tail14_supNoBid__s155_exp3_cv_base'
+  legacy_base_archive: '${legacy_energy_root}/results/models/lgbmcv_20260415_153701_lr0.05_L63_minleaf500_none_f4_first180_eval45_step45_tail14__s155_reg3_cv_base'
+  legacy_replication_results: '__SET_UNIQUE_SHORT_RESULTS_DIRECTORY__'
+  legacy_energy_preflight: '${repo}/temp_content/milestones/m3_archive_parity/legacy_four_fold_preflight.json'
+
+jobs:
+  - id: ashrae-paper-expert-four-fold
+    stage: ashrae.legacy-replication
+    script: '${legacy_energy_runner}'
+    cwd: '${repo}'
+    python: '${python_energy}'
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: '1'
+    wall_timeout_seconds: 14400
+    extractor:
+      path: '${legacy_energy_root}/expert_feature_extractor.py'
+      symbol: extract_expert_features
+    args:
+      --data_parquet: '${legacy_energy_data}'
+      --out_dir: '${legacy_replication_results}'
+      --label_col: meter_reading
+      --use_log1p_target: true
+      --cv_num_folds: 4
+      --cv_first_train_days: 180
+      --cv_eval_days: 45
+      --cv_fold_step_days: 45
+      --cv_tail_days: 14
+      --supplementary_encoder: expert
+      --supplementary_exclude_building_id: true
+      --learning_rate: 0.05
+      --num_leaves: 63
+      --max_depth: -1
+      --min_data_in_leaf: 500
+      --feature_fraction: 0.8
+      --bagging_fraction: 0.8
+      --bagging_freq: 1
+      --lambda_l2: 1.0
+      --max_bin: 255
+      --n_estimators: 12000
+      --early_stopping_rounds: 200
+      --early_stopping_min_delta: 0.001
+      --log_period: 100
+      --seed: 155
+      --num_threads: 0
+      --device_type: cpu
+      --gpu_platform_id: -1
+      --gpu_device_id: -1
+      --log_tag: s155_exp3_cv_base
+    inputs:
+      - '${legacy_energy_data}'
+      - '${legacy_energy_runner}'
+      - '${legacy_energy_root}/supplementary_feature_expert.py'
+      - '${legacy_energy_root}/supplementary_feature_registry.py'
+      - '${legacy_energy_root}/utility.py'
+      - '${legacy_expert_archive}/train_args_and_params.json'
+      - '${legacy_expert_archive}/cv_summary.json'
+      - '${legacy_base_archive}/cv_summary.json'
+      - '${legacy_energy_preflight}'
+    outputs:
+      cv_summary:
+        glob: '${legacy_replication_results}/models/*/cv_summary.json'
+        one: true
+      arguments:
+        glob: '${legacy_replication_results}/models/*/train_args_and_params.json'
+        one: true
+      fold_metrics_table:
+        glob: '${legacy_replication_results}/models/*/cv_fold_metrics.csv'
+        one: true
+      fold_metrics:
+        glob: '${legacy_replication_results}/models/*/fold_*/fold_metrics.json'
+      fold_models:
+        glob: '${legacy_replication_results}/models/*/fold_*/lgbm_model.txt'
+      feature_manifests:
+        glob: '${legacy_replication_results}/models/*/fold_*/feature_manifest.json'
+      feature_caches:
+        glob: '${legacy_replication_results}/models/*/fold_*/expert_feature_cache.pkl'
+      early_stopping_curves:
+        glob: '${legacy_replication_results}/models/*/fold_*/inner_evals_result.json'
+      tensorboard_curves:
+        glob: '${legacy_replication_results}/tb_lgbm/*/fold_*/inner_tail/events.out.tfevents.*'

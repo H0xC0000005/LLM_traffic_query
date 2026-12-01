@@ -1,0 +1,114 @@
+# Live ASHRAE qualification. Run generation and correction separately.
+version: 1
+
+variables:
+  phase12_job_id: ashrae-terra-phase12
+  phase12_model: gpt-6.1-terra
+  phase12_reasoning_effort: null
+  phase12_run_dir: '__SET_ASHRAE_PHASE12_RUN_DIR__'
+  phase3_task_vars: '__SET_MATCHING_PHASE3_TASK_VARS__'
+  expert_stats_csv: '__SET_ASHRAE_EXPERT_STATS_CSV__'
+  baseline_stats_csv: '__SET_ASHRAE_BASELINE_STATS_CSV__'
+  baseline_feature_description: '__SET_ASHRAE_BASELINE_FEATURE_DESCRIPTION__'
+
+defaults:
+  python: '${python_llm}'
+  cwd: '${repo}/tests/auto_prompting'
+  env:
+    PYTHONUNBUFFERED: '1'
+
+jobs:
+  - id: '${phase12_job_id}'
+    stage: ashrae.phase12
+    script: '${repo}/tests/auto_prompting/run_phase_1_2.py'
+    wall_timeout_seconds: 2700
+    yaml_inputs:
+      task_vars:
+        source: '${repo}/tests/auto_prompting/templates/energy.yaml'
+        overrides:
+          variables:
+            scenario_instance: |
+              Each input row represents an anonymous building-meter observation. The feature extractor receives:
+              - meter: meter type (0 electricity, 1 chilled water, 2 steam, 3 hot water).
+              - timestamp: site-aligned hourly observation time, available for temporal derivations.
+              - primary_use, square_feet, year_built, floor_count, year_built_cat: building metadata.
+              - site_id: shared weather-site context for interpreting or grouping weather. Do not emit the ID as a feature.
+              - air_temperature and dew_temperature: degrees Celsius.
+              - cloud_coverage: cloud cover in oktas (0 to 8).
+              - precip_depth_1_hr: precipitation over one hour in millimetres.
+              - sea_level_pressure: hectopascals (millibars).
+              - wind_direction: circular bearing in degrees from 0 to 360.
+              - wind_speed: metres per second.
+              - IsHoliday, day, hour, weekday, is_day_off_or_holiday: calendar context.
+              - meter_reading: log1p of kWh-equivalent energy consumption, present only during explicit historical fit mode. It is absent during transform, and the experts receive schema and feature statistics only.
+
+              Weather values are already aligned and prepared with the same historical interpolation and missing-value policy for all methods. Some weather and metadata values may still be missing. Use the supplied fields and only permitted historical data in any fitted cache. Building identity is unavailable. Do not pass through existing predictor columns as newly designed features.
+    args:
+      --template: '${repo}/tests/auto_prompting/templates/template_phase2_dedup.yaml'
+      --task-vars: '${yaml_inputs.task_vars}'
+      --run-dir: '${job_dir}/result'
+      # The gpt5.1 profile supplies medium effort unless explicitly overridden.
+      --model-meta: gpt5.1
+      --model: '${phase12_model}'
+      --reasoning-effort: '${phase12_reasoning_effort}'
+      --max-output-tokens: 32768
+      --num-experts: 4
+      --max-rounds: 5
+      --max-refine-count: 1
+      --feature-plan-web-search: true
+      --assembler-web-search: true
+      --non-interactive: true
+    inputs:
+      - '${repo}/tests/auto_prompting/templates/template_phase2_dedup.yaml'
+      - '${repo}/tests/auto_prompting/templates/energy.yaml'
+      - '${repo}/tests/auto_prompting/aprompt/llm.py'
+    outputs:
+      extractor: '${job_dir}/result/assembled_feature_function.py'
+      mapping: '${job_dir}/result/expert_feature_mapping.yaml'
+      phase12_run_dir: '${job_dir}/result'
+      task_vars: '${yaml_inputs.task_vars}'
+      final_topics: '${job_dir}/result/final_topics.yaml'
+      expert_feature_plans: '${job_dir}/result/expert_feature_plans.yaml'
+      expert_code_pieces: '${job_dir}/result/expert_code_pieces.yaml'
+
+  - id: ashrae-terra-phase3
+    stage: ashrae.phase3
+    script: '${repo}/tests/auto_prompting/run_phase_3.py'
+    wall_timeout_seconds: 1200
+    args:
+      --phase12-run-dir: '${phase12_run_dir}'
+      --task-vars: '${phase3_task_vars}'
+      --expert-stats-csv: '${expert_stats_csv}'
+      --baseline-stats-csv: '${baseline_stats_csv}'
+      --baseline-feature-description: '${baseline_feature_description}'
+      --evaluator-template: '${repo}/tests/auto_prompting/templates/template_phase3_evaluator_general.yaml'
+      --expert-template: '${repo}/tests/auto_prompting/templates/template_phase3_expert_correction.yaml'
+      --assembler-template: '${repo}/tests/auto_prompting/templates/template_v3.yaml'
+      --output-dir: '${job_dir}/result'
+      --model-meta: gpt5.1
+      --model: gpt-6.1-terra
+      --max-output-tokens: 32768
+      --non-interactive: true
+    inputs:
+      - '${phase12_run_dir}/final_topics.yaml'
+      - '${phase12_run_dir}/expert_feature_plans.yaml'
+      - '${phase12_run_dir}/expert_code_pieces.yaml'
+      - '${phase12_run_dir}/expert_feature_mapping.yaml'
+      - '${phase3_task_vars}'
+      - '${expert_stats_csv}'
+      - '${baseline_stats_csv}'
+      - '${baseline_feature_description}'
+      - '${repo}/tests/auto_prompting/templates/template_phase3_evaluator_general.yaml'
+      - '${repo}/tests/auto_prompting/templates/template_phase3_expert_correction.yaml'
+      - '${repo}/tests/auto_prompting/templates/template_v3.yaml'
+      - '${repo}/tests/auto_prompting/aprompt/llm.py'
+      - '${repo}/tests/auto_prompting/aprompt/phase3_orchestrator.py'
+    outputs:
+      extractor: '${job_dir}/result/assembled_feature_function.py'
+      mapping: '${job_dir}/result/expert_feature_mapping.yaml'
+      phase3_run_dir: '${job_dir}/result'
+      expert_feature_plans: '${job_dir}/result/updated_expert_feature_plans.yaml'
+      expert_code_pieces: '${job_dir}/result/updated_expert_code_pieces.yaml'
+      expert_corrections: '${job_dir}/result/expert_corrections.yaml'
+      evaluator_feedback: '${job_dir}/result/evaluator_feedback.yaml'
+      preflight_report: '${job_dir}/result/preflight_report.yaml'

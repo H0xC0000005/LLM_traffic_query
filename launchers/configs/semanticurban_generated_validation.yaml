@@ -1,0 +1,51 @@
+# Run one local stage with the exact reviewed SemanticUrban extractor and mapping.
+version: 1
+
+variables:
+  python_semanticurban: '__SET_NUMPY_SCIPY_SKLEARN_PYTHON__'
+  semanticurban_root: '__SET_CORRECTED_NPY_05_PACKAGE__'
+  semanticurban_samples: '${repo}/temp_content/semanticurban_data/validation_scale_samples.json'
+  semanticurban_reference: '${repo}/launch_runs/semanticurban_m4/20261130T101938Z_89e3c118/jobs/semanticurban-validation-scale/results/validation.json'
+  urban_generated_stage: replay
+  urban_local_timeout_seconds: 600
+  urban_feature_cache: '${repo}/temp_content/semanticurban_data/generated_feature_cache'
+  urban_extractor: '__SET_REVIEWED_EXTRACTOR__'
+  urban_mapping: '__SET_REVIEWED_MAPPING__'
+  urban_extractor_sha256: '__SET_REVIEWED_EXTRACTOR_SHA256__'
+  urban_mapping_sha256: '__SET_REVIEWED_MAPPING_SHA256__'
+
+jobs:
+  - id: semanticurban-generated-validation
+    stage: semanticurban.development
+    wall_timeout_seconds: '${urban_local_timeout_seconds}'
+    script: '${repo}/experiments/semanticurban/run_generated_validation.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    args:
+      --stage: '${urban_generated_stage}'
+      --dataset-root: '${semanticurban_root}'
+      --sample-manifest: '${semanticurban_samples}'
+      --paired-reference: '${semanticurban_reference}'
+      --extractor: '${urban_extractor}'
+      --mapping: '${urban_mapping}'
+      --extractor-sha256: '${urban_extractor_sha256}'
+      --mapping-sha256: '${urban_mapping_sha256}'
+      --feature-cache: '${urban_feature_cache}'
+      --output-dir: '${job_dir}/results'
+    inputs:
+      - '${semanticurban_root}'
+      - '${semanticurban_samples}'
+      - '${semanticurban_reference}'
+      - '${urban_extractor}'
+      - '${urban_mapping}'
+      - '${repo}/experiments/semanticurban/generated.py'
+      - '${repo}/experiments/semanticurban/feature_cache.py'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/features.py'
+      - '${repo}/experiments/semanticurban/run_validation_scale.py'
+      - '${repo}/experiments/semanticurban/run_specialist_pilot.py'
+      - '${repo}/experiments/ashrae/correction.py'
+    outputs:
+      stage_report: '${job_dir}/results/generated_stage.json'

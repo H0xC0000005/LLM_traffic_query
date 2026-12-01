@@ -17,6 +17,7 @@ expert_extractor_cache
 lgbm_debug_no_ids
 submissions
 
+AGENTS.md
 out.txt
 memo.txt
 **/energy_prediction/results/

@@ -215,9 +215,12 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--model-meta", default="gpt5.1", choices=["gpt5.1", "gpt4.1"])
     parser.add_argument("--model", default=None)
+    parser.add_argument("--reasoning-effort", help="Override the model profile's reasoning effort.")
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--max-output-tokens", type=int, default=None)
     parser.add_argument("--assembler-web-search", action="store_true")
+    parser.add_argument("--reuse-unchanged-assembly", action="store_true",
+                        help="Retain the qualified source and mapping exactly when every expert keeps its code.")
     parser.add_argument("--non-interactive", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -232,6 +235,7 @@ def main() -> None:
             temperature=args.temperature,
             max_output_tokens=args.max_output_tokens,
             store=False,
+            reasoning_effort=args.reasoning_effort,
         )
 
     orchestrator = Phase3Orchestrator(
@@ -247,6 +251,7 @@ def main() -> None:
         output_dir=args.output_dir,
         interactive=not args.non_interactive,
         enable_assembler_web_search=args.assembler_web_search,
+        reuse_unchanged_assembly=args.reuse_unchanged_assembly,
     )
     orchestrator.run()
 

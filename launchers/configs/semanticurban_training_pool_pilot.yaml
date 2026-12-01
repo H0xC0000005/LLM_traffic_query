@@ -1,0 +1,34 @@
+# Fits and scores distinct scene IDs within the authors' training split.
+version: 1
+
+variables:
+  python_semanticurban: '__SET_NUMPY_SCIPY_SKLEARN_PYTHON__'
+  semanticurban_root: '__SET_CORRECTED_NPY_05_PACKAGE__'
+  semanticurban_fit_scenes: '__SET_PILOT_TRAIN_SCENES__'
+  semanticurban_score_scenes: '__SET_SEPARATE_TRAINING_POOL_SCENES__'
+  points_per_scene: 2000
+  trees: 32
+  seed: 155
+
+jobs:
+  - id: semanticurban-training-pool-held-out
+    stage: semanticurban.development
+    wall_timeout_seconds: 900
+    script: '${repo}/experiments/semanticurban/run_specialist_pilot.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    args:
+      --dataset-root: '${semanticurban_root}'
+      --scenes: '${semanticurban_fit_scenes}'
+      --held-out-scenes: '${semanticurban_score_scenes}'
+      --scene-held-out: true
+      --output-dir: '${job_dir}/results'
+      --points-per-scene: '${points_per_scene}'
+      --trees: '${trees}'
+      --seed: '${seed}'
+    inputs:
+      - '${semanticurban_root}'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/features.py'
+    outputs:
+      score_report: '${job_dir}/results/held_out_score.json'

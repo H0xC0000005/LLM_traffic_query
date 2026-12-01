@@ -48,6 +48,11 @@ load the repository's `.env` file. Keep credentials out of YAML and arguments.
 | --- | --- |
 | `prompting.yaml` | `energy-phase12`; `tsc-main-phase12-*`, `tsc-single-phase12-*`, `tsc-nonorm-phase12-*` over four scenarios; standalone `phase3-correction`. All use existing `--non-interactive` behavior. |
 | `energy.yaml` | Six independent CV jobs: `energy-none`, `energy-expert`, `energy-rank2`, `energy-rank4`, `energy-rank5`, `energy-rank25`. Each runs the existing four-fold loop. Prepared Parquet data is required. |
+| `ashrae_revision.yaml` | One fixed fourth-fold comparison on the archived labeled Parquet. `ashrae-base-final` and `ashrae-human-*-final` use the same seed. `ashrae-proposed-development` exports correction statistics, and `ashrae-proposed-final` fits raw and engineered views with the same frozen additions. |
+| `ashrae_generation.yaml` | `ashrae-terra-phase12` generates topics, plans, and an extractor under the revised input contract. `ashrae-terra-phase3` applies one statistical correction to the explicitly selected generation run and development feature summaries. Both jobs default to Terra at medium reasoning effort. The Phase 1+2 job accepts `phase12_job_id`, `phase12_model`, and `phase12_reasoning_effort` overrides for an explicitly named comparison run. |
+| `semanticurban_pilot.yaml` | `semanticurban-specialist-fit` runs an initial paired random-forest fit on one or two explicitly selected official training scenes. Set `semanticurban_root`, `semanticurban_scenes` (comma-separated), and `python_semanticurban` before planning. |
+| `semanticurban_generation.yaml` | `semanticurban-sol-phase12` generates topics, plans, and a proposed point-feature extractor with Sol at high reasoning effort. `semanticurban-sol-phase3` corrects the selected generation snapshot using explicitly supplied feature-statistics files and its saved task variables. |
+| `semanticurban_generated_validation.yaml` | Run one local generated-feature stage with reviewed extractor and mapping hashes. Stages cover replay, throughput, statistics, timing, and matched forest scoring on the fixed development manifest. A provenance-checked scene feature cache supports reuse across statistics and matched scoring. |
 | `tsc.yaml` | `tsc-train-<scenario>-<method>` and `tsc-eval-<scenario>-<method>`: 80 PPO trainings plus 92 evaluations, including rule controllers and both ablations. |
 | `tsc_existing_eval.yaml` | One `tsc-existing-eval` job for an existing checkpoint; no training dependency. Supply `checkpoint`, optional `meta`, and the matching expert `extractor` when applicable. |
 | `llmfe.yaml` | `llmfe-gpt-3.5-turbo`, `llmfe-gpt-4.1-mini`, `llmfe-gpt-5.4-mini`: candidate searches only, using the existing energy LLM-FE runner. |
@@ -179,6 +184,63 @@ ablation prompts. Install/select the corrected version before final verification
 
 LLM-FE's frozen-candidate final evaluation has not been added either. Its search
 jobs do not by themselves reproduce the paper's final fourth-fold comparison.
+
+### Revised ASHRAE handoff
+
+Start by resolving `ashrae-base-final` and the required `ashrae-human-*-final` jobs with `--plan`. For `ashrae-proposed-development`, set `development_extractor` and `development_mapping` to the matching Phase 1+2 outputs. The launcher normalizes the mapping in the LLM environment and runs the development evaluation in the energy environment. Supply that job's `baseline_stats`, `expert_stats`, and `baseline_description` artifacts to `ashrae-terra-phase3` as `baseline_stats_csv`, `expert_stats_csv`, and `baseline_feature_description`. Set `phase12_run_dir` and `phase3_task_vars` to the original generation run and its task variables. Review the correction and select the verified extractor and its matching mapping with `final_extractor` and `final_mapping` before planning `ashrae-proposed-final`. The job settings and metrics record the selected windows, learner settings, and source artifacts.
+
+If an extractor exposes optional inputs, pass the applicable settings as a JSON object in `development_extractor_options` or `final_extractor_options`. Match the options to both the selected extractor's signature and the forecast input policy. The evaluator records them with the run settings and logs when feature extraction and LightGBM fitting begin.
+
+For the historical four-fold expert control, use `ashrae_legacy_replication.yaml`.
+It invokes the original CV trainer with its recovered settings and snapshots the
+selected legacy extractor. Supply `legacy_replication_results` as a distinct,
+short absolute directory under `launch_runs/`: the original model and TensorBoard
+filenames can exceed Windows path limits inside the usual nested job directory.
+The launcher logs and source provenance remain in the standard study/job tree,
+and its declared output artifacts point to the short native result directory.
+This changes the output location only; it does not adapt feature behavior or
+force the archived number of boosting rounds.
+
+`ashrae_legacy_replication_resume.yaml` records the qualified recovery for this
+study's interrupted fourth outer refit. It requires the exact failed-job inputs,
+completed fold artifacts and actual saved stopping selection. Its adapter runs
+the original source statements in a fresh process and consolidates verified
+earlier outputs with the new refit, preserving the failed attempt. The adapter
+and inputs are snapshotted with the recovery job. This recipe is for that pinned
+partial study; a fresh four-fold study uses the original recipe above.
+
+## SemanticUrban development recipes
+
+`semanticurban_generation.yaml` runs Phase 1+2 and Phase 3 as separately selected
+jobs. Defaults retain four experts. To plan a six-expert generation, override
+`phase12_job_id=semanticurban-sol6-phase12` and `phase12_num_experts=6`. Task
+variables and shared templates otherwise stay the same. Set `urban_api_usage_log`
+to `${job_dir}/api_usage.jsonl` to record provider usage and returned search actions
+without prompt text or credentials. Unknown billing and transport retries remain
+unknown. UTF-8 child output avoids Windows console failures on generated text.
+
+For Phase 3, supply the exact generation directory, its task variables, and the
+matching development summaries. The opt-in `phase3_reuse_unchanged=true` preserves
+the qualified assembled source and mapping byte for byte only when every expert
+retains its code and all saved expert records are identical. A changed record
+requires assembly and qualification. The default remains the previous assembly
+path. `assembly_reuse.yaml` records the decision and artifact hashes.
+
+`semanticurban_generated_validation.yaml` provides separately selected replay,
+throughput, statistics, and matched-learner stages for an explicitly pinned
+extractor. Statistics and matched runs share verified feature caches; reuse
+requires exact observations, ordered query IDs, columns, implementation,
+environment, and matrix digest. Reuse does not supply labels or learner scores
+to the experts.
+
+`semanticurban_training_scale.yaml` fits base, base + Thomas, and base + the
+frozen four-expert design on the common 420,000-point development sample. It
+requires the expanded sample-manifest hash and preserves the original 48,000
+training IDs and 247,827 validation IDs. Eligible archived matrices may be imported
+read-only after their complete provenance matches. The runner saves all three
+forests, learner-only timings, per-scene confusion counts, and pooled scores.
+The recipe does not acquire data or select official test points. Review the
+resolved plan and obtain the required run release before execution.
 
 ## Configuration and run records
 

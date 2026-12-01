@@ -35,6 +35,7 @@ def main() -> None:
         help="Enable OpenAI web_search tool for assembler implementation/API resolution.",
     )
     parser.add_argument("--model", default=None, help="Optional exact OpenAI model override.")
+    parser.add_argument("--reasoning-effort", help="Override the model profile's reasoning effort.")
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--max-output-tokens", type=int, default=None)
     parser.add_argument("--non-interactive", action="store_true", help="Do not stop for manual review.")
@@ -50,6 +51,7 @@ def main() -> None:
             temperature=args.temperature,
             max_output_tokens=args.max_output_tokens,
             store=False,
+            reasoning_effort=args.reasoning_effort,
         )
 
     topic_orchestrator = TopicFormationOrchestrator(

@@ -1,0 +1,57 @@
+# Fit base, Thomas, and the frozen four-expert design on the expanded labeled sample.
+version: 1
+
+variables:
+  python_semanticurban: '__SET_NUMPY_SCIPY_SKLEARN_PYTHON__'
+  semanticurban_root: '${repo}/temp_content/semanticurban_data'
+  semanticurban_training_scale_samples: '${semanticurban_root}/training420k_uniform_samples.json'
+  semanticurban_training_scale_samples_sha256: '__SET_FROZEN_EXPANDED_MANIFEST_HASH__'
+  semanticurban_archived_samples: '${semanticurban_root}/validation_scale_samples.json'
+  semanticurban_archived_samples_sha256: '0c337451bde517cbd8f5cf0cc2057d31f77c7282a42709b2c74d106596c0937f'
+  urban_four_extractor: '${repo}/temp_content/milestones/M4_generated_overnight_runtime_repair/assembled_feature_function.py'
+  urban_four_mapping: '${repo}/temp_content/milestones/M4_generated_overnight_runtime_repair/expert_feature_mapping.yaml'
+  urban_four_extractor_sha256: 'c8ffa563b6a6bea9a785193acb35e4b3d359e25cfda5d32d2a36238cda41cb60'
+  urban_four_mapping_sha256: '287fe175837dc21082a64614e21b810005252ce3ccfa293567bddf50cffbb074'
+  urban_training_scale_feature_cache: '${semanticurban_root}/training420k_four_features'
+  urban_archived_feature_cache: '${semanticurban_root}/generated_overnight_20261130'
+  urban_training_scale_timeout: 14400
+
+jobs:
+  - id: semanticurban-four-420k
+    stage: semanticurban.development
+    wall_timeout_seconds: '${urban_training_scale_timeout}'
+    script: '${repo}/experiments/semanticurban/run_training_scale.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    args:
+      --dataset-root: '${semanticurban_root}'
+      --sample-manifest: '${semanticurban_training_scale_samples}'
+      --sample-manifest-sha256: '${semanticurban_training_scale_samples_sha256}'
+      --archived-manifest: '${semanticurban_archived_samples}'
+      --archived-manifest-sha256: '${semanticurban_archived_samples_sha256}'
+      --extractor: '${urban_four_extractor}'
+      --mapping: '${urban_four_mapping}'
+      --extractor-sha256: '${urban_four_extractor_sha256}'
+      --mapping-sha256: '${urban_four_mapping_sha256}'
+      --feature-cache: '${urban_training_scale_feature_cache}'
+      --archived-feature-cache: '${urban_archived_feature_cache}'
+      --output-dir: '${job_dir}/results'
+    inputs:
+      - '${semanticurban_root}'
+      - '${semanticurban_training_scale_samples}'
+      - '${semanticurban_archived_samples}'
+      - '${urban_four_extractor}'
+      - '${urban_four_mapping}'
+      - '${urban_archived_feature_cache}'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/features.py'
+      - '${repo}/experiments/semanticurban/generated.py'
+      - '${repo}/experiments/semanticurban/feature_cache.py'
+      - '${repo}/experiments/semanticurban/run_generated_validation.py'
+      - '${repo}/experiments/semanticurban/run_validation_scale.py'
+      - '${repo}/experiments/semanticurban/run_specialist_pilot.py'
+    outputs:
+      stage_report: '${job_dir}/results/validation.json'
+      fit_report: '${job_dir}/results/fit.json'
