@@ -1,0 +1,63 @@
+# Score the saved 420k forests on the pinned, uniform 1% official-test sample.
+version: 1
+
+variables:
+  python_semanticurban: '__SET_MATCHING_SAVED_FIT_PYTHON__'
+  semanticurban_root: '${repo}/temp_content/semanticurban_data'
+  urban_test_samples: '${semanticurban_root}/official_test_extension_samples.json'
+  urban_test_samples_sha256: '__SET_FROZEN_TEST_MANIFEST_HASH__'
+  urban_test_fit_directory: '${repo}/launch_runs/semanticurban_m4/20261201T031939Z_da0305fa/jobs/semanticurban-four-420k/results'
+  urban_test_fit_report_sha256: 'db617e1e21f5ee74dd2fc659864d238f979a7d16a00b90f15236bbfb8b998a89'
+  urban_test_fit_selection_sha256: '192b5bc6ef5fa3c686cca334c7118e79328ad15885b6369d099b6151b13e4a30'
+  urban_four_extractor: '${repo}/temp_content/milestones/M4_generated_overnight_runtime_repair/assembled_feature_function.py'
+  urban_four_mapping: '${repo}/temp_content/milestones/M4_generated_overnight_runtime_repair/expert_feature_mapping.yaml'
+  urban_four_extractor_sha256: 'c8ffa563b6a6bea9a785193acb35e4b3d359e25cfda5d32d2a36238cda41cb60'
+  urban_four_mapping_sha256: '287fe175837dc21082a64614e21b810005252ce3ccfa293567bddf50cffbb074'
+  urban_test_feature_cache: '${semanticurban_root}/official_test_four_420k_features'
+  urban_test_timeout: 14400
+
+jobs:
+  - id: semanticurban-four-420k-official-test
+    stage: semanticurban.held_out
+    wall_timeout_seconds: '${urban_test_timeout}'
+    script: '${repo}/experiments/semanticurban/run_official_test.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+    args:
+      --dataset-root: '${semanticurban_root}'
+      --sample-manifest: '${urban_test_samples}'
+      --sample-manifest-sha256: '${urban_test_samples_sha256}'
+      --fit-report: '${urban_test_fit_directory}/fit.json'
+      --fit-report-sha256: '${urban_test_fit_report_sha256}'
+      --fit-selection: '${urban_test_fit_directory}/selection.json'
+      --fit-selection-sha256: '${urban_test_fit_selection_sha256}'
+      --extractor: '${urban_four_extractor}'
+      --mapping: '${urban_four_mapping}'
+      --extractor-sha256: '${urban_four_extractor_sha256}'
+      --mapping-sha256: '${urban_four_mapping_sha256}'
+      --feature-cache: '${urban_test_feature_cache}'
+      --output-dir: '${job_dir}/results'
+    inputs:
+      - '${urban_test_samples}'
+      - '${urban_test_fit_directory}/fit.json'
+      - '${urban_test_fit_directory}/selection.json'
+      - '${urban_test_fit_directory}/base.joblib'
+      - '${urban_test_fit_directory}/base_plus_thomas.joblib'
+      - '${urban_test_fit_directory}/base_plus_generated.joblib'
+      - '${urban_four_extractor}'
+      - '${urban_four_mapping}'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/features.py'
+      - '${repo}/experiments/semanticurban/generated.py'
+      - '${repo}/experiments/semanticurban/feature_cache.py'
+      - '${repo}/experiments/semanticurban/run_training_scale.py'
+      - '${repo}/experiments/semanticurban/run_generated_validation.py'
+      - '${repo}/experiments/semanticurban/run_validation_scale.py'
+      - '${repo}/experiments/semanticurban/run_specialist_pilot.py'
+    outputs:
+      stage_report: '${job_dir}/results/official_test.json'
+      selection: '${job_dir}/results/selection.json'

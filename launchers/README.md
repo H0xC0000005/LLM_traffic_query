@@ -53,6 +53,7 @@ load the repository's `.env` file. Keep credentials out of YAML and arguments.
 | `semanticurban_pilot.yaml` | `semanticurban-specialist-fit` runs an initial paired random-forest fit on one or two explicitly selected official training scenes. Set `semanticurban_root`, `semanticurban_scenes` (comma-separated), and `python_semanticurban` before planning. |
 | `semanticurban_generation.yaml` | `semanticurban-sol-phase12` generates topics, plans, and a proposed point-feature extractor with Sol at high reasoning effort. `semanticurban-sol-phase3` corrects the selected generation snapshot using explicitly supplied feature-statistics files and its saved task variables. |
 | `semanticurban_generated_validation.yaml` | Run one local generated-feature stage with reviewed extractor and mapping hashes. Stages cover replay, throughput, statistics, timing, and matched forest scoring on the fixed development manifest. A provenance-checked scene feature cache supports reuse across statistics and matched scoring. |
+| `semanticurban_official_test.yaml` | Score the three saved 420,000-point forests on a pinned common sample across all 30 official test scenes. Requires the matching interpreter and test-manifest hash; performs no fitting, feature generation or correction. |
 | `tsc.yaml` | `tsc-train-<scenario>-<method>` and `tsc-eval-<scenario>-<method>`: 80 PPO trainings plus 92 evaluations, including rule controllers and both ablations. |
 | `tsc_existing_eval.yaml` | One `tsc-existing-eval` job for an existing checkpoint; no training dependency. Supply `checkpoint`, optional `meta`, and the matching expert `extractor` when applicable. |
 | `llmfe.yaml` | `llmfe-gpt-3.5-turbo`, `llmfe-gpt-4.1-mini`, `llmfe-gpt-5.4-mini`: candidate searches only, using the existing energy LLM-FE runner. |
@@ -241,6 +242,17 @@ read-only after their complete provenance matches. The runner saves all three
 forests, learner-only timings, per-scene confusion counts, and pooled scores.
 The recipe does not acquire data or select official test points. Review the
 resolved plan and obtain the required run release before execution.
+
+`semanticurban_official_test.yaml` reuses the three saved forests and frozen
+four-expert extractor from that fit. Supply the matching `python_semanticurban`
+and `urban_test_samples_sha256` variables after the test sampling policy and
+input manifest have been frozen. The scoring-only runner verifies saved-model,
+feature, environment and official-split provenance, then scores the same query
+IDs for all arms with full observed scene context. It writes per-scene
+predictions, confusion matrices, pooled metrics and preparation/scoring costs
+into a distinct run directory, with a separate feature cache. Data acquisition
+and authorization are handled by the governing study plan; this launcher does
+not download inputs, fit models or revise features.
 
 ## Configuration and run records
 
