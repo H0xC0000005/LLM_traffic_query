@@ -1,0 +1,50 @@
+# One bounded frozen-artifact diagnostic. No API, full420k fit or official test.
+version: 1
+variables:
+  python_semanticurban: '__SET_QUALIFIED_URBAN_PYTHON__'
+  urban_data: '${repo}/temp_content/semanticurban_data'
+  urban_reference: '${repo}/launch_runs/semanticurban_m4/20261201T031939Z_da0305fa/jobs/semanticurban-four-420k/results'
+  urban_pilot_search: '${repo}/launch_runs/semanticurban_exploration/live_pilot_20261201/20261201T125319Z_f2a4218a/jobs/semanticurban-llmfe-live/results/search/search.json'
+  urban_generated: '${repo}/temp_content/milestones/M4_generated_overnight_runtime_repair'
+jobs:
+  - id: semanticurban-frozen-five-arm-256
+    stage: semanticurban.peer.frozen-diagnostic
+    wall_timeout_seconds: 330
+    script: '${repo}/experiments/semanticurban/llmfe_matched.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    args:
+      --run: true
+      --dataset-root: '${urban_data}'
+      --selection-manifest: '${urban_data}/validation_scale_samples.json'
+      --selection-manifest-sha256: '0c337451bde517cbd8f5cf0cc2057d31f77c7282a42709b2c74d106596c0937f'
+      --wide-manifest: '${urban_data}/training420k_uniform_samples.json'
+      --wide-manifest-sha256: 'ba8b7bc57006a941b0402a03a9af2a0363ae9c1276ee86d037b0368474cad278'
+      --reference-results: '${urban_reference}'
+      --reference-validation-sha256: '48b48e5b659568c03dc119c0d46c01b238323c00a57f046548ad7fa313d55895'
+      --pilot-search: '${urban_pilot_search}'
+      --pilot-search-sha256: '662ac72c7691a7c2f836b66af04c89874ca896158823e0aaa2c14fa9862e37d0'
+      --generated-source: '${urban_generated}/assembled_feature_function.py'
+      --generated-mapping: '${urban_generated}/expert_feature_mapping.yaml'
+      --points-per-scene: 256
+      --seed: 155
+      --worker-timeout-seconds: 120
+      --worker-memory-gib: 3
+      --output-dir: '${job_dir}/results'
+    inputs:
+      - '${urban_data}/validation_scale_samples.json'
+      - '${urban_data}/training420k_uniform_samples.json'
+      - '${urban_reference}/validation.json'
+      - '${urban_pilot_search}'
+      - '${urban_generated}/assembled_feature_function.py'
+      - '${urban_generated}/expert_feature_mapping.yaml'
+      - '${repo}/experiments/semanticurban/llmfe_adapter.py'
+      - '${repo}/experiments/semanticurban/llmfe_worker.py'
+      - '${repo}/experiments/semanticurban/features.py'
+      - '${repo}/experiments/semanticurban/generated.py'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/run_validation_scale.py'
+    outputs:
+      diagnostic: '${job_dir}/results/result.json'

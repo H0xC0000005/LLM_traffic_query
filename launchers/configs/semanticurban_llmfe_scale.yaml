@@ -1,0 +1,109 @@
+# Proposal-ready substantial batch. --plan lists jobs; --run needs advance release.
+# One serial chain: verify120caches/model reuse -> peer materialization -> 2 fits/scores -> aggregate.
+version: 1
+variables:
+  python_semanticurban: 'E:/anaconda3/python.exe'
+  urban_scale_data: '${repo}/temp_content/semanticurban_data'
+  urban_scale_reference: '${repo}/launch_runs/semanticurban_m4/20261201T031939Z_da0305fa/jobs/semanticurban-four-420k/results'
+  urban_scale_peer: '${repo}/launch_runs/semanticurban_exploration/live_pilot_20261201/20261201T125319Z_f2a4218a/jobs/semanticurban-llmfe-live/results/search/candidate-0002.py'
+  urban_scale_generated: '${repo}/temp_content/milestones/M4_generated_overnight_runtime_repair'
+  urban_scale_study: '${run_dir}/study'
+defaults:
+  python: '${python_semanticurban}'
+  cwd: '${repo}'
+  script: '${repo}/experiments/semanticurban/llmfe_scale.py'
+  env:
+    PYTHONDONTWRITEBYTECODE: '1'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    MKL_NUM_THREADS: '1'
+    NUMEXPR_NUM_THREADS: '1'
+jobs:
+  - id: urban-scale-plan
+    stage: semanticurban.peer.full-cohort.inventory
+    wall_timeout_seconds: 300
+    args:
+      --stage: plan
+      --dataset-root: '${urban_scale_data}'
+      --reference-results: '${urban_scale_reference}'
+      --peer-source: '${urban_scale_peer}'
+      --generated-source: '${urban_scale_generated}/assembled_feature_function.py'
+      --generated-mapping: '${urban_scale_generated}/expert_feature_mapping.yaml'
+      --save-plan: '${run_dir}/frozen_plan.json'
+    inputs:
+      - '${urban_scale_data}/training420k_uniform_samples.json'
+      - '${urban_scale_data}/validation_scale_samples.json'
+      - '${urban_scale_data}/training420k_acquisition.json'
+      - '${urban_scale_data}/validation_scale_acquisition.json'
+      - '${urban_scale_reference}/validation.json'
+      - '${urban_scale_reference}/fit.json'
+      - '${urban_scale_reference}/selection.json'
+      - '${urban_scale_peer}'
+      - '${urban_scale_generated}/assembled_feature_function.py'
+      - '${urban_scale_generated}/expert_feature_mapping.yaml'
+    outputs:
+      plan: '${run_dir}/frozen_plan.json'
+  - id: urban-scale-materialize
+    stage: semanticurban.peer.full-cohort.materialize
+    depends_on: [urban-scale-plan]
+    wall_timeout_seconds: 7210
+    args:
+      --stage: materialize
+      --plan-file: {from_job: urban-scale-plan, artifact: plan}
+      --output-dir: '${urban_scale_study}'
+    outputs:
+      complete: '${urban_scale_study}/receipts/materialize.json'
+  - id: urban-scale-fit-peer1
+    stage: semanticurban.peer.full-cohort.fit
+    depends_on: [urban-scale-materialize]
+    wall_timeout_seconds: 610
+    args:
+      --stage: fit
+      --plan-file: {from_job: urban-scale-plan, artifact: plan}
+      --output-dir: '${urban_scale_study}'
+      --arm: base_plus_peer1
+    outputs:
+      fit: '${urban_scale_study}/arms/base_plus_peer1/fit.json'
+  - id: urban-scale-score-peer1
+    stage: semanticurban.peer.full-cohort.score
+    depends_on: [urban-scale-fit-peer1]
+    wall_timeout_seconds: 610
+    args:
+      --stage: score
+      --plan-file: {from_job: urban-scale-plan, artifact: plan}
+      --output-dir: '${urban_scale_study}'
+      --arm: base_plus_peer1
+    outputs:
+      score: '${urban_scale_study}/arms/base_plus_peer1/score.json'
+  - id: urban-scale-fit-height
+    stage: semanticurban.peer.full-cohort.fit
+    depends_on: [urban-scale-score-peer1]
+    wall_timeout_seconds: 610
+    args:
+      --stage: fit
+      --plan-file: {from_job: urban-scale-plan, artifact: plan}
+      --output-dir: '${urban_scale_study}'
+      --arm: base_plus_current_plus_peer1_height
+    outputs:
+      fit: '${urban_scale_study}/arms/base_plus_current_plus_peer1_height/fit.json'
+  - id: urban-scale-score-height
+    stage: semanticurban.peer.full-cohort.score
+    depends_on: [urban-scale-fit-height]
+    wall_timeout_seconds: 610
+    args:
+      --stage: score
+      --plan-file: {from_job: urban-scale-plan, artifact: plan}
+      --output-dir: '${urban_scale_study}'
+      --arm: base_plus_current_plus_peer1_height
+    outputs:
+      score: '${urban_scale_study}/arms/base_plus_current_plus_peer1_height/score.json'
+  - id: urban-scale-aggregate
+    stage: semanticurban.peer.full-cohort.aggregate
+    depends_on: [urban-scale-score-height]
+    wall_timeout_seconds: 120
+    args:
+      --stage: aggregate
+      --plan-file: {from_job: urban-scale-plan, artifact: plan}
+      --output-dir: '${urban_scale_study}'
+    outputs:
+      comparison: '${urban_scale_study}/comparison.json'

@@ -1,0 +1,70 @@
+# Explicit live selection only, under the user's standing feature-generation API authorization.
+# The ordinary semanticurban_llmfe.yaml recipe remains offline by default.
+version: 1
+variables:
+  python_semanticurban: '__SET_QUALIFIED_URBAN_PYTHON__'
+  semanticurban_root: '${repo}/temp_content/semanticurban_data'
+  urban_llmfe_samples: '${semanticurban_root}/training420k_uniform_samples.json'
+  urban_llmfe_samples_sha256: 'ba8b7bc57006a941b0402a03a9af2a0363ae9c1276ee86d037b0368474cad278'
+  urban_llmfe_fit_scenes: 1
+  urban_llmfe_score_scenes: 1
+  urban_llmfe_points_per_scene: 32
+  urban_llmfe_candidate_limit: 3
+  urban_llmfe_worker_timeout: 60
+  urban_llmfe_worker_memory_gib: 3
+  urban_llmfe_model: gpt-6.1-sol
+  urban_llmfe_reasoning: high
+  urban_llmfe_max_output_tokens: 32768
+  urban_llmfe_api_timeout: 600
+  urban_llmfe_api_retries: 0
+jobs:
+  - id: semanticurban-llmfe-live
+    stage: semanticurban.peer.search
+    wall_timeout_seconds: 1800
+    script: '${repo}/experiments/semanticurban/llmfe_run.py'
+    cwd: '${repo}'
+    python: '${python_semanticurban}'
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    args:
+      --run: true
+      --dataset-root: '${semanticurban_root}'
+      --sample-manifest: '${urban_llmfe_samples}'
+      --sample-manifest-sha256: '${urban_llmfe_samples_sha256}'
+      --fit-scenes: '${urban_llmfe_fit_scenes}'
+      --score-scenes: '${urban_llmfe_score_scenes}'
+      --points-per-scene: '${urban_llmfe_points_per_scene}'
+      --candidate-limit: '${urban_llmfe_candidate_limit}'
+      --worker-timeout-seconds: '${urban_llmfe_worker_timeout}'
+      --worker-memory-gib: '${urban_llmfe_worker_memory_gib}'
+      --provider: openai-responses
+      --llm-model: '${urban_llmfe_model}'
+      --llm-reasoning: '${urban_llmfe_reasoning}'
+      --llm-max-output-tokens: '${urban_llmfe_max_output_tokens}'
+      --llm-timeout-seconds: '${urban_llmfe_api_timeout}'
+      --llm-max-retries: '${urban_llmfe_api_retries}'
+      --output-dir: '${job_dir}/results'
+    inputs:
+      - '${urban_llmfe_samples}'
+      - '${repo}/experiments/semanticurban/llmfe_adapter.py'
+      - '${repo}/experiments/semanticurban/llmfe_worker.py'
+      - '${repo}/experiments/semanticurban/llmfe_providers.py'
+      - '${repo}/experiments/semanticurban/specs/llmfe_scene.py.txt'
+      - '${repo}/experiments/semanticurban/data.py'
+      - '${repo}/experiments/semanticurban/features.py'
+      - '${repo}/experiments/semanticurban/feature_cache.py'
+      - '${repo}/experiments/semanticurban/run_validation_scale.py'
+      - '${repo}/experiments/semanticurban/run_specialist_pilot.py'
+      - '${repo}/tests/energy_prediction/LLMFE/llmfe/evaluator.py'
+      - '${repo}/tests/energy_prediction/LLMFE/llmfe/buffer.py'
+      - '${repo}/tests/energy_prediction/LLMFE/llmfe/config.py'
+      - '${repo}/tests/energy_prediction/LLMFE/llmfe/code_manipulation.py'
+      - '${repo}/tests/energy_prediction/LLMFE/utils.py'
+    outputs:
+      run_status: '${job_dir}/results/run_status.json'
+      search:
+        path: '${job_dir}/results/search/search.json'
+        required: false
+      provider_usage:
+        path: '${job_dir}/results/search/provider_usage.jsonl'
+        required: false

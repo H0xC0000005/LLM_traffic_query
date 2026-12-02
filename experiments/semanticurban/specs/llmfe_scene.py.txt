@@ -1,0 +1,51 @@
+import numpy as np
+
+@evaluate.run
+def evaluate(data):
+    """The isolated task sandbox fits the common RF and returns development mIoU."""
+    return data["evaluate_candidate"](modify_features)
+
+@equation.evolve
+def modify_features(xyz, rgb, intensity, query_indices, cache=None):
+    """Construct supplementary features for point-level urban semantic classification.
+
+    xyz is the complete label-free observed scene (N,3), in metres. rgb is
+    aligned (N,3), intensity is aligned (N,). query_indices selects the output
+    rows; use all observed scene points as context even if they are not queried
+    or labeled. Return a finite float32-compatible NumPy matrix with one row per
+    query in the exact query order, and a fixed 0..[MAX_NEW_COLUMNS] new columns across scenes.
+
+    This corrected SemanticUrban release uses 5cm voxels; z is vertical and RGB
+    channels are in 0..255. Scans can contain several million points with sparse
+    neighborhoods, occlusion and partial objects. NumPy and SciPy, including
+    scipy.spatial.cKDTree, are available; bound temporary and neighborhood memory.
+    Raw semantic class IDs are: 1 distortion, 2 road, 3 other man-made terrain,
+    4 building, 5 wall, 6 fence, 7 pole, 8 stairs, 9 traffic sign, 10 shrub,
+    11 tree, 12 grass, 13 soil, 14 person, 15 car, 16 truck, 17 other vehicle,
+    18 bridge, 19 motorcycle, 20 bicycle, 21 clutter and rubbish, 22 flowerbed,
+    23 reflections. Ignore label0. Labels are available only to the learner;
+    this function receives observations and query positions only.
+
+    A fresh mutable cache is provided for each scene. Use it for reusable
+    label-free spatial computations. Imports belong inside this function.
+    Do not mutate observations or query IDs, access files, spawn processes,
+    use labels or score values, or return scene IDs or absolute XYZ coordinates.
+    Construct semantic quantities rather than passing coordinates to the model.
+
+    The downstream learner and its settings remain fixed. The common base
+    already contains RGB, intensity, and 0.4m geometric linearity,
+    planarity, minor/major verticality, vertical first/second moments and count.
+    Linearity and planarity are normalized covariance-eigenvalue contrasts.
+    Verticalities are unsigned elevation angles of the minor/major directions,
+    in radians. Vertical moments are signed mean and mean-squared z offset from
+    the query, in metres and square metres. These seven descriptors use a 0.4m
+    sphere over barycentres of 0.08m context voxels.
+    The new columns are appended to that base. Its definitions stay unchanged.
+    A zero-column return represents retaining only the common base.
+
+    Available base descriptions: [FEATURES]
+    Labeled TRAINING examples only: [EXAMPLES]
+    [PREFIX]
+    [SUFFIX]
+    """
+    return np.empty((len(query_indices), 0), dtype=np.float32)

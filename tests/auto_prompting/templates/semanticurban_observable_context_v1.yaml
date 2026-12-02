@@ -1,0 +1,156 @@
+schema_version: task_variables.v1
+task_id: semanticurban_observable_context_v1
+variables:
+  task_name: urban point-cloud semantic labeling
+  general_prior: 'The task is to design supplementary features for assigning a semantic class to each point in a
+    terrestrial laser scan of an urban scene.
+
+    Each point has a location, visible color, and laser return intensity. Its surroundings can provide evidence
+    about the physical structure that the point belongs to.
+
+    The SemanticUrban benchmark distinguishes 23 classes. Surface classes are road, other man-made terrain, grass,
+    soil, and flowerbed. Structural classes are building, wall, fence, stairs, pole, traffic sign, and bridge. Vegetation
+    classes are tree and shrub. People and mobility classes are person, car, truck, other vehicle, motorcycle, and
+    bicycle. The remaining classes are clutter and rubbish, distortion, and reflections.
+
+    Each expert should focus on a distinct physical or contextual factor that could help distinguish urban structures,
+    objects, or surfaces in a new observed scene.
+
+
+    A topic may concern a physical interpretation, but every returned measurement must describe an observable quantity
+    honestly. Distinguish a directly measured contextual property from an estimate of an unobserved physical state.
+    Useful observational context can remain available when a confident physical-state estimate is unavailable. Shared
+    source observations do not by themselves make two quantities semantically identical; their reference, spatial
+    extent and question answered may differ. Preserve distinct semantic responsibility without discarding complementary
+    evidence merely because it uses familiar observations.
+
+    '
+  scenario_prior: 'The input is one scan from the corrected public SemanticUrban benchmark. A 5 cm voxel grid was
+    used to prepare the release. Some objects are only partially visible, the number of observations in a neighborhood
+    varies, and local context can be sparse near boundaries and occlusions.
+
+    At runtime, use the complete supplied scene to compute features for the requested query points. The classification
+    labels, scan identity, annotations, and evaluation results are outside the extractor''s input. Compute geometry
+    from the observed coordinates, with z as the vertical axis and coordinates interpreted in a scene-local frame.
+
+    Keep the feature meaning, column order, and output values stable when the caller changes the query order, splits
+    the queries across calls, or starts with an empty cache. Only independently computable scene-local quantities
+    may be cached. Shape, color, or intensity comparisons should use physically meaningful distances, normalized
+    scales, or explicit descriptions of their assumptions.
+
+
+    Predictor admission: use raw XYZ and query positions only to derive semantic observations and alignment. Do
+    not emit raw absolute XYZ coordinates, scene identity or query-row positions as predictor columns. Do not access
+    labels, predictions or learner scores.
+
+    '
+  scenario_instance: 'The extractor receives four aligned NumPy arrays for one scene.
+
+
+    - points: shape (N, 3), finite XYZ coordinates in metres.
+
+    - colors: shape (N, 3), finite red, green, and blue channels in the range 0 to 255.
+
+    - intensity: shape (N,), finite recorded laser-return intensity. Preserve the supplied units unless the descriptor
+    explicitly defines a relative or normalized value.
+
+    - query_indices: shape (Q,), integer row positions into the supplied arrays, in the caller''s requested output
+    order. Use these positions for alignment and return the same order, including when a subset is requested.
+
+
+    NumPy and SciPy, including scipy.spatial.cKDTree, are available. A scan can have several million points. Construct
+    reusable spatial context from the observations and bound neighbor-query batches and intermediate allocations.
+
+
+    An existing baseline already supplies these 11 columns.
+
+
+    - red, green, blue, intensity: the three color channel values and the return intensity at the query point.
+
+    - linearity_0p4m: (largest minus middle covariance eigenvalue) divided by the largest eigenvalue.
+
+    - planarity_0p4m: (middle minus smallest covariance eigenvalue) divided by the largest eigenvalue.
+
+    - verticality_minor_0p4m, verticality_major_0p4m: unsigned elevation angles in radians of the smallest- and
+    largest-eigenvalue directions.
+
+    - vertical_moment_1_0p4m, vertical_moment_2_0p4m: mean signed vertical offset from the query and mean squared
+    vertical offset, in metres and square metres.
+
+    - neighbor_count_0p4m: count of available voxel barycentres in the sphere.
+
+
+    These seven geometric descriptors use a sphere of radius 0.40 m around the query and scene context represented
+    by barycentres of 0.08 m voxels. The listed baseline columns are a description of what is already available
+    downstream. The extractor itself receives the raw arrays and query positions above.
+
+    '
+  feature_plan_prior: 'Propose a compact group of supplementary measurements that preserves the expert topic and
+    encodes an interpretable property beyond the existing baseline. Explain where the property should help and when
+    the observation is too sparse or ambiguous to support it. Choose distances or other constants that have a clear
+    meaning on a 5 cm urban scan.
+
+    State the input arrays, geometric support, units, expected range, and fallback for each output. Explain which
+    state can be reused within one scan. Use public scientific or technical references when available for feature
+    design and keep the resulting runtime computation self-contained.
+
+
+    Before fixing the measurement, consider whether the topic admits materially different observation-based reference
+    definitions or spatial extents. Give a concise rationale for the chosen reference and scale, and whether an
+    additional complementary measurement answers a different question within the same responsible factor. Do not
+    restrict the whole family to the most demanding latent-state reconstruction if a simpler, clearly named observational
+    quantity still conveys relevant context.
+
+    Keep the meaning of a physical estimate distinct from the meaning of an observed proxy. An unsupported physical
+    estimate must stay unsupported, while independently defined observable measurements may remain available with
+    their own support descriptions. Avoid silently treating those measurements as redundant with either the estimate
+    or an existing baseline solely because their inputs overlap. Prefer a compact set of useful distinctions over
+    elaborate gates or several reparameterizations of one value. These are formation principles, not a requirement
+    to include a named descriptor or use every input channel.
+
+    '
+  expert_code_synthesis_prior: 'Implement the expert''s feature group as a standalone numeric function using NumPy
+    and SciPy. Read the complete scene for geometric context and compute output rows only for the requested query
+    positions. Preserve query order and produce finite values when neighborhoods are empty or degenerate. Keep memory
+    bounded and reuse scene-local observation structures through the caller''s cache.
+
+    Return only new measurements. Treat the input arrays as read-only. Use the caller''s cache for reusable scene
+    data, preserving existing keys that belong to other blocks. Keep runtime dependencies limited to the standard
+    library, NumPy, and SciPy.
+
+
+    Preserve each planned quantity''s declared reference, scale and support meaning. Do not silently replace an
+    observation-based contextual measurement with a stricter physical-state estimator, and do not collapse independently
+    meaningful measurements into a single fallback. Implement only the selected plan; do not add class rules or
+    outcome-driven selection.
+
+    '
+  expert_feature_function_contract: "Produce a single expert feature function of the following form.\n\ndef <feature_name>(points,\
+    \ colors, intensity, query_indices, *, cache=None) -> np.ndarray:\n    ...\n\nThe assembled caller supplies\
+    \ a fresh mutable dictionary for each scene and reuses it for query batches from that same scene. A call with\
+    \ cache=None is valid. If caching is used, document namespaced keys and create state only from the current scene's\
+    \ observations. Every non-observation argument apart from cache must have a usable default.\nReturn a real numeric\
+    \ array of shape (len(query_indices), D), with finite entries, a fixed positive D, and the columns in the declared\
+    \ feature order. An empty query returns shape (0, D). Include the function and its needed imports in the YAML\
+    \ feature_code block and describe each output column.\n"
+  assembler_prior: 'Combine the expert functions into a single extractor while retaining the proposed semantic measurements.
+    Consolidate identical context computations when their geometry and semantics agree. Use a shared scene-local
+    cache when useful. Keep the result self-contained, finite, ordered by the requested query positions, and stable
+    across query batches. Assemble a feature matrix containing only supplementary measurements.
+
+
+    Preserve complementary measurements that share raw observations but have different declared references or contextual
+    meanings. Merge only genuinely equivalent computations, not distinct semantic measurements. The dedicated concrete
+    feature plans are part of the assembly contract.
+
+    '
+  assembler_function_contract: "Produce a single Python module with this public function.\n\ndef extract_expert_features(points,\
+    \ colors, intensity, query_indices, *, cache=None) -> np.ndarray:\n    ...\n\nReturn a real, finite NumPy array\
+    \ of shape (len(query_indices), D) with a fixed positive D. Keep the row order of query_indices and the same\
+    \ feature column order on every call. An empty query returns (0, D). Read the inputs without modifying them.\
+    \ Use only the supplied observations and a caller-managed scene-local cache. All other parameters must be optional,\
+    \ and cache=None must work.\nThe assembler's expert_feature_mapping must give each block's expert identifier,\
+    \ ordered feature_names, and contiguous feature_indices with inclusive start and exclusive end. The first block\
+    \ starts at zero. Each dimension includes the global index, feature name, semantic meaning, and expected scale.\
+    \ Use unique names that do not duplicate the listed baseline columns.\n"
+  external_reference_context_yaml: '[]'

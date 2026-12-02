@@ -1,0 +1,60 @@
+# Single fresh formed/corrected artifact. Select an explicit stage after root scheduling.
+# Never runs an API or three reference fits. Overnight supervisor adds the global cutoff.
+version: 1
+variables:
+  python_semanticurban: 'E:/anaconda3/python.exe'
+  urban_candidate_phase: formed
+  urban_candidate_source: '__SET_EXPORTED_CANDIDATE_SOURCE__'
+  urban_candidate_source_sha256: '__SET_CANDIDATE_SOURCE_SHA256__'
+  urban_candidate_mapping: '__SET_EXPORTED_CANDIDATE_MAPPING__'
+  urban_candidate_mapping_sha256: '__SET_CANDIDATE_MAPPING_SHA256__'
+  urban_generation_record: '${repo}/temp_content/urban_exploration/formation1/artifact/generation_record.json'
+  urban_correction_record: null
+  urban_candidate_plan: '__SET_FROZEN_CANDIDATE_PLAN__'
+  urban_candidate_study: '${repo}/launch_runs/urban_candidate/u1'
+  urban_reference_plan: '${repo}/temp_content/urban_exploration/integration/scale_ready/frozen_plan_ready.json'
+defaults:
+  python: '${python_semanticurban}'
+  cwd: '${repo}'
+  script: '${repo}/experiments/semanticurban/single_candidate.py'
+  env:
+    PYTHONDONTWRITEBYTECODE: '1'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    MKL_NUM_THREADS: '1'
+    NUMEXPR_NUM_THREADS: '1'
+jobs:
+  - id: urban-candidate-plan
+    stage: semanticurban.candidate.plan
+    args:
+      --stage: plan
+      --phase: '${urban_candidate_phase}'
+      --reference-plan: '${urban_reference_plan}'
+      --source: '${urban_candidate_source}'
+      --source-sha256: '${urban_candidate_source_sha256}'
+      --mapping: '${urban_candidate_mapping}'
+      --mapping-sha256: '${urban_candidate_mapping_sha256}'
+      --generation-record: '${urban_generation_record}'
+      --correction-record: '${urban_correction_record}'
+      --save-plan: '${job_dir}/candidate_plan.json'
+    inputs:
+      - '${urban_reference_plan}'
+      - '${urban_candidate_source}'
+      - '${urban_candidate_mapping}'
+      - '${urban_generation_record}'
+    outputs:
+      plan: '${job_dir}/candidate_plan.json'
+  - id: 'urban-candidate-${candidate_stage}'
+    stage: semanticurban.candidate.explicit
+    matrix:
+      candidate_stage: [qualify, smoke, materialize, stats, fit, score, aggregate]
+    wall_timeout_seconds: 7210
+    args:
+      --stage: '${candidate_stage}'
+      --plan-file: '${urban_candidate_plan}'
+      --output-dir: '${urban_candidate_study}'
+      --run: true
+    inputs:
+      - '${urban_candidate_plan}'
+    outputs:
+      stage_receipts: '${urban_candidate_study}/receipts'
