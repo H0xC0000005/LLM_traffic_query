@@ -96,6 +96,28 @@ expert add-on but no extractor was selected. The sidecar is recorded with the
 inputs. This does not infer that an arbitrary selected extractor is semantically
 compatible; the version still needs to match the checkpoint.
 
+TSC training saves a rolling recovery checkpoint every 50 completed episodes by
+default. `--checkpoint-every 0` disables this safeguard; another positive interval
+can be supplied to the trainer. Each run writes
+`models/recovery/<run_name>/run_config.json` before training and updates
+`models/recovery/<run_name>/latest.pt` with learner, optimizer, random-generator,
+progress and cumulative diagnostic/statistics state. These recovery files are
+separate from the final evaluation checkpoint and its sidecar.
+
+Recovery is explicit: add `--resume-from <path-to-latest.pt>` to the same trainer
+arguments, using fresh `--save-dir` and `--tb-logdir` destinations. Keep `--episodes`
+as the original planned total, not the remaining count. Source/input contents,
+software versions and scientific settings must match. The resumed run records
+`resume_lineage.json` linking the saved completed prefix to newly executed suffix
+episodes; it does not replay historical TensorBoard events. Automatic restart
+and formal result acceptance require a resume-aware launch/audit binding. The
+ordinary training/evaluation matrix does not add that binding automatically.
+
+Checkpoint publication uses a temporary complete file before replacement; a
+failed periodic save preserves the previous valid checkpoint and reports the
+failure without cancelling training. Progress within an interrupted episode is
+restarted from the most recent saved completed-episode boundary.
+
 `--jobs` sets the maximum concurrent child processes and defaults to `1`. Increase
 it only to fit the available GPU memory, CPU/RAM, and API budget; the scheduler
 does not allocate those resources. For example, append `--jobs 2 --run` after

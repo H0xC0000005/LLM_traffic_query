@@ -31,6 +31,11 @@ matplotlib.use("Agg")  # headless-safe for training machines
 import matplotlib.pyplot as plt
 
 from ppo_agent import PPOAgent, RolloutBuffer
+from episode_checkpoint import (
+    FORMAT as RECOVERY_FORMAT, capture_agents, capture_rng, load_checkpoint,
+    restore_agents, restore_rng, run_configuration, save_checkpoint,
+    save_configuration, save_resume_lineage, validate_resume,
+)
 from utility import *
 from scene_encoder import (
     collect_tsc_scene_snapshot,
@@ -880,8 +885,16 @@ def run_ppo_tsc(
     # control flags & tags
     use_expert_features: bool = False,
     log_tag: str = "",
+    checkpoint_every: int = 50,
+    resume_from: Optional[str] = None,
 ) -> None:
     global pcnt
+    if int(checkpoint_every) < 0:
+        raise ValueError("checkpoint_every must be nonnegative; zero disables periodic recovery saves")
+    recovery_configuration = run_configuration(dict(locals()))
+    recovery = load_checkpoint(resume_from) if resume_from else None
+    if recovery is not None:
+        validate_resume(recovery, recovery_configuration)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -920,6 +933,16 @@ def run_ppo_tsc(
     expert_core_xcorr_trackers: Dict[str, RunningExpertCoreCrossCorr] = {}
 
     run_name = f"sumo_ppo_seed{seed}_{(log_tag + '_' if log_tag else '')}{int(time.time())}"
+    if recovery is not None:
+        run_name = recovery["run_name"]
+    # Legacy/manual runs share save_dir; keep their recovery state separate just
+    # as their final model filenames are separated by run_name.
+    recovery_directory = Path(save_dir) / "recovery" / run_name
+    if recovery is not None:
+        save_resume_lineage(recovery_directory, Path(resume_from), recovery, recovery_configuration)
+    configuration_path = save_configuration(
+        recovery_directory, recovery_configuration, resumed=recovery is not None)
+    print(f"[recovery] configuration -> {configuration_path}")
     writer = SummaryWriter(log_dir=os.path.join(tb_logdir, run_name))
 
     reward_fn = resolve_reward(
@@ -957,7 +980,27 @@ def run_ppo_tsc(
     HEATMAP_LOG_FIRST = True
 
     total_elapsed = 0.0
-    for ep in range(int(episodes)):
+    first_episode = 0
+    episode_history = []
+    if recovery is not None:
+        agents = restore_agents(recovery["agents"], PPOAgent)
+        saved = recovery["training_state"]
+        buffers = saved["buffers"]
+        expert_stats, core_stats = saved["expert_stats"], saved["core_stats"]
+        expert_names, expert_sem_dim = saved["expert_names"], saved["expert_sem_dim"]
+        expert_adv_corr_trackers = saved["expert_adv_corr_trackers"]
+        expert_core_xcorr_trackers = saved["expert_core_xcorr_trackers"]
+        probe_recorders = saved["probe_recorders"]
+        tb_step_decision, kl_early_stop_cum = saved["tb_step_decision"], saved["kl_early_stop_cum"]
+        expert_heatmap_event_idx = saved["expert_heatmap_event_idx"]
+        total_elapsed, pcnt = float(saved["total_elapsed"]), int(saved["pcnt"])
+        episode_history = saved["episode_history"]
+        first_episode = int(recovery["next_episode"])
+        # Agent constructors reset Torch's generator. Restore RNG only after all
+        # agents, writer and diagnostic objects are ready, before the next draw.
+        restore_rng(recovery["rng"])
+        print(f"[resume] {resume_from}: {first_episode} completed episodes; next={first_episode}")
+    for ep in range(first_episode, int(episodes)):
         if total_elapsed >= float(max_time):
             break
 
@@ -1652,6 +1695,40 @@ def run_ppo_tsc(
         if deadlock_flag:
             writer.add_scalar("global/deadlock_time_s", float(deadlock_t), ep)
         # -----------------------------------------------
+        episode_history.append({
+            "episode": int(ep), "traffic_scale": float(traffic_scale_sampled),
+            "wall_seconds": float(ep_elapsed), "deadlock": bool(deadlock_flag),
+            "tls_reward_sum": {k: float(v) for k, v in ep_reward_sum.items()},
+            "tls_reward_n": {k: int(v) for k, v in ep_reward_n.items()},
+        })
+        if int(checkpoint_every) and (ep + 1) % int(checkpoint_every) == 0:
+            # Completed-episode boundary: SUMO has closed, remaining rollouts
+            # have been consumed, and per-episode caches reset on next entry.
+            try:
+                writer.flush()
+                payload = {
+                    "format": RECOVERY_FORMAT, "next_episode": int(ep + 1),
+                    "run_name": run_name, "configuration": recovery_configuration,
+                    "agents": capture_agents(agents), "rng": capture_rng(),
+                    "training_state": {
+                        "buffers": buffers, "expert_stats": expert_stats, "core_stats": core_stats,
+                        "expert_names": expert_names, "expert_sem_dim": expert_sem_dim,
+                        "expert_adv_corr_trackers": expert_adv_corr_trackers,
+                        "expert_core_xcorr_trackers": expert_core_xcorr_trackers,
+                        "probe_recorders": probe_recorders, "tb_step_decision": tb_step_decision,
+                        "kl_early_stop_cum": kl_early_stop_cum,
+                        "expert_heatmap_event_idx": expert_heatmap_event_idx,
+                        "total_elapsed": float(total_elapsed), "pcnt": int(pcnt),
+                        "episode_history": episode_history,
+                    },
+                }
+                save_checkpoint(recovery_directory / "latest.pt", payload)
+                print(f"[recovery] saved {ep + 1} completed episodes -> {recovery_directory / 'latest.pt'}")
+            except Exception as error:
+                # A safeguard publication failure must not cancel healthy PPO.
+                # Atomic replacement leaves any previous valid snapshot intact.
+                print(f"[recovery] WARNING: save failed; prior snapshot preserved: {type(error).__name__}: {error}",
+                      file=sys.stderr, flush=True)
     print(f">> collected baseline/core stats: {core_stats}")
     for tls_id, st in core_stats.items():
         step = int(tb_step_decision.get(tls_id, 0))
@@ -1862,6 +1939,10 @@ def main() -> None:
 
     ap.add_argument("--tb-logdir", type=str, default="tensorboard_logs")
     ap.add_argument("--save-dir", type=str, default="saved_models_ppo")
+    ap.add_argument("--checkpoint-every", type=int, default=50,
+                    help="Save a resumable completed-episode checkpoint every N episodes; 0 disables it.")
+    ap.add_argument("--resume-from", type=str, default=None,
+                    help="Trusted recovery/<run_name>/latest.pt; use the same total episodes and fresh model/TensorBoard run directories.")
     ap.add_argument("--max-time", type=float, default=1e18)
 
     # control flags
@@ -1939,6 +2020,8 @@ def main() -> None:
         # control flags
         use_expert_features=bool(args.use_expert_features),
         log_tag=str(args.log_tag),
+        checkpoint_every=int(args.checkpoint_every),
+        resume_from=args.resume_from,
     )
 
 
