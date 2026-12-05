@@ -90,6 +90,27 @@ class PageIntegrity(unittest.TestCase):
 
 
 class FrozenProvider(unittest.TestCase):
+    def test_observation_objects_stay_identical_across_chunks_and_warm_calls(self):
+        scene = SimpleNamespace(xyz=np.arange(18000, dtype=np.float32).reshape(6000, 3),
+                                rgb=np.ones((6000, 3), np.float32), intensity=np.ones(6000, np.float32))
+        identities, builds = [], []
+        def identity_aware(xyz, rgb, intensity, query_indices, cache=None):
+            identities.append((id(xyz), id(rgb), id(intensity)))
+            self.assertFalse(xyz.flags.writeable)
+            self.assertFalse(rgb.flags.writeable)
+            self.assertFalse(intensity.flags.writeable)
+            if cache.get('points') is not xyz:
+                cache['points'] = xyz
+                builds.append(id(cache))
+            return xyz[query_indices, :1]
+        arm = {'addition_columns': ['x']}
+        ids = np.arange(5000, dtype='<i8')
+        with patch.object(evaluate, '_load_function', return_value=identity_aware):
+            result = evaluate.compute_generated(scene, ids, arm)
+        np.testing.assert_array_equal(result, scene.xyz[ids, :1])
+        self.assertEqual(len(set(identities)), 1)
+        self.assertEqual(len(builds), 2)  # First scene cache and intentional cold-cache check.
+
     def test_generated_provider_has_full_context_and_stable_rows(self):
         scene = SimpleNamespace(xyz=np.arange(120, dtype=np.float32).reshape(40, 3),
                                 rgb=np.ones((40, 3), np.float32), intensity=np.ones(40, np.float32))

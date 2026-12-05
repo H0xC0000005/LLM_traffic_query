@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import pickle
+from hashlib import sha256
 from pathlib import Path
 import sys
 import tempfile
@@ -16,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from experiments.semanticurban.features import BASE_COLUMNS
-from experiments.semanticurban.laststand_peer import BudgetedNativeProvider, HistoricalPriorProvider, PeerPause, run_native_search
+from experiments.semanticurban.laststand_peer import BudgetedNativeProvider, HistoricalPriorProvider, PeerPause, PeerTransportFailure, run_native_search
 from experiments.semanticurban.laststand_peer import prompt_examples, reuse_common_base
 
 A = "return rgb[query_indices,0:1].astype(np.float32)"
@@ -133,6 +135,43 @@ class NativePeer(unittest.TestCase):
                                   evaluate_candidate=evaluate, provenance={"cohort": "offline-fixture", "learner_seed": 155},
                                   max_generated_attempts=4, report_budgets=(1, 2, 4))
             self.assertEqual(len(provider.calls), 4)
+
+    def test_first_transport_failure_stops_without_budget_loop(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "peer"
+            provider = Provider([PeerTransportFailure("APIConnectionError", [{"error_type": "gaierror", "errno": 11001}],
+                                                     locally_blocked=True), A, B, A, B])
+            def evaluate(source, directory, context):
+                return {"status": "passed", "score": .2 if context["bootstrap"] else .3}
+            blocked = self.run_peer(output, provider, evaluate)
+            self.assertEqual(blocked["status"], "transport_blocked")
+            self.assertEqual(blocked["attempts_consumed"], 0)
+            self.assertEqual(len(provider.calls), 1)
+            self.assertEqual(len(blocked["infrastructure_events"]), 1)
+            # Explicit local-failure recovery preserves this same pending prompt.
+            recovered = self.run_peer(output, provider, evaluate)
+            self.assertEqual(recovered["status"], "completed")
+            self.assertEqual([r["context"]["attempt"] for r in provider.calls], [1, 1, 2, 3, 4])
+
+    def test_initial_rng_checkpoint_recovery_recreates_first_prompt(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            failed = Provider([PeerTransportFailure("APIConnectionError", [], locally_blocked=True)])
+            def evaluate(source, directory, context):
+                return {"status": "passed", "score": .2 if context["bootstrap"] else .3}
+            self.run_peer(root / "old", failed, evaluate)
+            states = []
+            for path in (root / "old/checkpoints").glob("*.pkl"):
+                state = pickle.loads(path.read_bytes())
+                if state["next_attempt"] == 1 and state.get("pending") is None and not state["attempts"]:
+                    states.append(path)
+            self.assertEqual(len(states), 1)
+            provider = Provider([A, B, A, B])
+            result = self.run_peer(root / "recovery", provider, evaluate,
+                                   initial_native_state=states[0],
+                                   initial_native_state_sha256=sha256(states[0].read_bytes()).hexdigest())
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(provider.calls[0]["prompt"], failed.calls[0]["prompt"])
 
     def test_evaluation_pause_preserves_paid_proposal_for_resume(self):
         with tempfile.TemporaryDirectory() as scratch:

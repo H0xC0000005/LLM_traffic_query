@@ -279,10 +279,10 @@ def qualify_peer(dataset_root, manifest_path, arm, *, max_new_columns=32):
             or values.dtype.kind not in "fiu" or not np.isfinite(np.asarray(values, dtype=np.float32)).all()):
         raise ValueError("Peer qualification returned invalid rows, width or numerical values.")
     width = values.shape[1]
-    warm = _call(function, scene, ids[::-1], cache, width)
+    warm = _call(function, scene, ids[::-1], cache, width, observations=observations)
     if not np.allclose(warm, values[::-1], rtol=1e-6, atol=1e-7):
         raise ValueError("Peer qualification is not query-order consistent.")
-    _call(function, scene, ids[:0], cache, width)
+    _call(function, scene, ids[:0], cache, width, observations=observations)
     arm.update(kind="peer", source_sha256=source["sha256"], function_name=function_name,
                columns=[f"llmfe_{i:03d}" for i in range(width)])
     return arm, {"source": source, "queries": len(ids), "width": width,
@@ -290,12 +290,19 @@ def qualify_peer(dataset_root, manifest_path, arm, *, max_new_columns=32):
                  "labels_opened": False, "warm_reversed_order": True, "empty_queries": True}
 
 
-def _call(function, scene, ids, cache, width):
+def _readonly_observations(scene):
     observations = []
     for source in (scene.xyz, scene.rgb, scene.intensity):
         view = np.asarray(source).view()
         view.flags.writeable = False
         observations.append(view)
+    return tuple(observations)
+
+
+def _call(function, scene, ids, cache, width, *, observations=None):
+    # One scene application owns one stable read-only object tuple. Replacing
+    # those objects on each batch legitimately invalidates identity-aware caches.
+    observations = _readonly_observations(scene) if observations is None else observations
     query = np.asarray(ids, dtype=np.intp).view()
     query.flags.writeable = False
     values = function(*observations, query, cache=cache)
@@ -309,18 +316,19 @@ def _call(function, scene, ids, cache, width):
 
 def compute_generated(scene, ids, arm):
     function, cache = _load_function(arm), {}
+    observations = _readonly_observations(scene)
     width = len(arm["addition_columns"])
     values = np.empty((len(ids), width), dtype=np.float32)
     for first in range(0, len(ids), QUERY_CHUNK):
         last = min(first + QUERY_CHUNK, len(ids))
-        values[first:last] = _call(function, scene, ids[first:last], cache, width)
+        values[first:last] = _call(function, scene, ids[first:last], cache, width, observations=observations)
     if len(ids):
         probes = np.unique(np.linspace(0, len(ids) - 1, min(32, len(ids)), dtype=int))
-        reversed_values = _call(function, scene, ids[probes][::-1], cache, width)
-        cold_values = _call(function, scene, ids[probes], {}, width)
+        reversed_values = _call(function, scene, ids[probes][::-1], cache, width, observations=observations)
+        cold_values = _call(function, scene, ids[probes], {}, width, observations=observations)
         if not np.allclose(reversed_values, values[probes][::-1], rtol=1e-6, atol=1e-7) or not np.allclose(cold_values, values[probes], rtol=1e-6, atol=1e-7):
             raise ValueError("Frozen extractor changes with query order, batching or cache lifetime.")
-        _call(function, scene, ids[:0], cache, width)
+        _call(function, scene, ids[:0], cache, width, observations=observations)
     return values
 
 
