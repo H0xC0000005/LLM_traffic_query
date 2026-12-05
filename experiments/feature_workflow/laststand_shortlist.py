@@ -84,6 +84,40 @@ def feature_statistics(path):
             "generated_columns": stats["generated_columns"], "columns": columns}
 
 
+def check_candidate(entry, files):
+    """Require the corrected code, qualified runtime and statistics to agree."""
+    correction = read(files["correction"]["path"])
+    qualification = read(files["qualification"]["path"])
+    receipt = read(files["statistics_receipt"]["path"])
+    if (correction.get("status") != "one_correction_complete"
+            or correction.get("extractor") != files["source"]
+            or correction.get("mapping") != files["mapping"]):
+        raise ValueError("The candidate is not this completed one-correction output")
+    if (qualification.get("status") != "passed" or qualification.get("source") != files["source"]
+            or qualification.get("mapping") != files["mapping"]
+            or qualification.get("labels_opened") is not False or qualification.get("learner_fits") != 0):
+        raise ValueError("The exact corrected runtime needs target-free qualification")
+    if (receipt.get("status") != "completed" or receipt.get("rows") != 247827
+            or receipt.get("base_dimensions") != 11 or receipt.get("labels_opened") is not False
+            or receipt.get("learner_fits") != 0 or receipt.get("utility_obtained") is not False
+            or receipt.get("statistics") != files["statistics"]):
+        raise ValueError("The corrected candidate needs the fixed observation-only statistics receipt")
+    plan = read(receipt["formed_plan"]["path"])
+    if pin(receipt["formed_plan"]["path"])["sha256"] != receipt["formed_plan"]["sha256"]:
+        raise ValueError("The statistics plan changed")
+    if len(plan["arms"]) != 1:
+        raise ValueError("Statistics must describe this corrected design only")
+    arm = plan["arms"][0]
+    if arm.get("source_record") != files["source"] or arm.get("mapping_record") != files["mapping"]:
+        raise ValueError("The statistics belong to another source or mapping")
+    statistics = feature_statistics(files["statistics"]["path"])
+    if (statistics["rows"] != 247827 or statistics["base_columns"] != 11
+            or statistics["generated_columns"] != correction["total_supplementary_columns"]
+            or statistics["generated_columns"] != receipt["supplementary_dimensions"]):
+        raise ValueError("Corrected feature dimensions differ across the bound artifacts")
+    return statistics
+
+
 def freeze_bank(study, spec_path, manifest_path, draw, output):
     study, output = Path(study), Path(output)
     if not formation_barrier(read(study / "GENERATION_FREEZE.json"), read(study / "GENERATION_BATCH_STATUS.json")):
@@ -100,15 +134,16 @@ def freeze_bank(study, spec_path, manifest_path, draw, output):
     for label, entry in zip("ABCD", entries):
         if entry.get("status") != "corrected_qualified":
             raise ValueError("A bank design must complete its one correction and runtime qualification")
-        files = {name: pin(entry[name]) for name in ("source", "mapping", "statistics", "qualification", "correction")}
+        files = {name: pin(entry[name]) for name in ("source", "mapping", "statistics", "qualification", "correction", "statistics_receipt")}
         for name, expected in entry.get("expected_sha256", {}).items():
             if files[name]["sha256"] != expected:
                 raise ValueError("A corrected candidate artifact changed before the bank freeze")
+        statistics = check_candidate(entry, files)
         private.append({"anonymous_id": label, "candidate_id": entry["candidate_id"], "files": files})
         admitted.append({"anonymous_id": label,
             "source_code": Path(files["source"]["path"]).read_text(encoding="utf-8-sig"),
             "feature_mapping": yaml.safe_load(Path(files["mapping"]["path"]).read_text(encoding="utf-8-sig")),
-            "observation_statistics": feature_statistics(files["statistics"]["path"])})
+            "observation_statistics": statistics})
     task = yaml.safe_load(Path(manifest["task_variables"]).read_text(encoding="utf-8-sig"))
     # Use the original common template only; do not forward case-augmented recipe prompts.
     variables = task["variables"]

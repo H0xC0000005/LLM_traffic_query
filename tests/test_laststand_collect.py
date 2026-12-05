@@ -3,10 +3,24 @@ import unittest
 from pathlib import Path
 import tempfile
 
-from experiments.feature_workflow.laststand_collect import confusion_values, formation_barrier, verify_score, utility_release
+from experiments.feature_workflow.laststand_collect import confusion_values, formation_barrier, verify_score, utility_release, generation_summary
 
 
 class CollectionTests(unittest.TestCase):
+    def test_generation_unit_is_three_designs_and_missing_draw_cannot_pass(self):
+        identities = [{"variant": "synthetic", "draw": draw, "arm": str(draw)} for draw in (1, 2, 3)]
+        rows = [{"arm": str(draw), "seed": seed, "miou_percent": mean + offset}
+                for draw, mean in ((1, 60), (2, 61), (3, 59))
+                for seed, offset in zip((155, 156, 157, 158), (-3, -1, 1, 3))]
+        summary = generation_summary(rows, identities, baseline_mean=55, reference_mean=61)[0]
+        self.assertEqual(summary["mean_miou_percent"], 60)
+        self.assertEqual(summary["generation_sample_std_pp"], 1)
+        self.assertTrue(summary["promising_one_shot_feasibility"])
+        partial = generation_summary(rows[:-1], identities, baseline_mean=55, reference_mean=61)[0]
+        self.assertEqual(partial["completed_fresh_designs"], 2)
+        self.assertIsNone(partial["promising_one_shot_feasibility"])
+        self.assertIsNone(partial["mean_miou_percent"])
+
     def test_formation_completion_does_not_release_outcomes_without_policies(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertFalse(utility_release(Path(directory)))

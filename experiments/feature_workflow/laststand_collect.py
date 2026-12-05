@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import statistics
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -166,6 +167,50 @@ def quality_rows(study, plans):
                                "miou_percent": 100 * values["miou"], "accuracy_percent": 100 * values["accuracy"],
                                "fit_seconds": fit["fit_seconds"], "model_bytes": fit["model_bytes"],
                                "model_sha256": fit["model"]["sha256"], "score": str(root / "score.json")})
+    return result
+
+
+def generation_summary(rows, identities, *, baseline_mean=None, reference_mean=None, margin_pp=1.0):
+    """Fresh designs are the repetition unit; four learner seeds are nested within them.
+
+    Missing designs retain their denominator and cannot satisfy the feasibility
+    rule. This function performs arithmetic only; callers own utility release.
+    """
+    result = []
+    for variant in sorted({identity["variant"] for identity in identities}):
+        declared = sorted((identity for identity in identities if identity["variant"] == variant),
+                          key=lambda identity: identity["draw"])
+        if ({identity["draw"] for identity in declared} != {1, 2, 3}
+                or len(declared) != 3 or len({identity["arm"] for identity in declared}) != 3):
+            raise ValueError("A recipe must retain its three distinct declared generation identities")
+        designs = []
+        for identity in declared:
+            values = [row for row in rows if row["arm"] == identity["arm"]]
+            seeds = [row["seed"] for row in values]
+            if len(seeds) != len(set(seeds)):
+                raise ValueError("A fresh design has duplicate learner seeds")
+            complete = set(seeds) == {155, 156, 157, 158}
+            scores = [row["miou_percent"] for row in values]
+            designs.append({"draw": identity["draw"], "arm": identity["arm"],
+                "completed_seeds": sorted(seeds), "complete": complete,
+                "mean_miou_percent": statistics.mean(scores) if complete else None,
+                "learner_seed_range_pp": max(scores) - min(scores) if complete else None})
+        means = [design["mean_miou_percent"] for design in designs if design["complete"]]
+        complete = len(designs) == 3 and len(means) == 3
+        mean = statistics.mean(means) if complete else None
+        parity_count = (sum(value >= reference_mean - margin_pp for value in means)
+                        if reference_mean is not None else None)
+        feasibility = None
+        if complete and baseline_mean is not None and reference_mean is not None:
+            feasibility = mean >= reference_mean - margin_pp and parity_count >= 2 and mean > baseline_mean
+        result.append({"variant": variant, "designs": designs,
+            "planned_fresh_designs": 3, "completed_fresh_designs": len(means),
+            "complete": complete, "mean_miou_percent": mean,
+            "generation_sample_std_pp": statistics.stdev(means) if complete else None,
+            "within_parity_margin_designs": parity_count,
+            "practical_parity_margin_pp": margin_pp,
+            "promising_one_shot_feasibility": feasibility,
+            "interpretation": "Working feasibility rule; three fresh designs do not establish statistical equivalence."})
     return result
 
 

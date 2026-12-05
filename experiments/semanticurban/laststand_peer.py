@@ -604,8 +604,11 @@ def run_from_contract(contract):
                        "--stage", stage]
             already = (Path(request["output_root"]) / "stages" / (stage + ".json")).exists()
             allowance = 3.0 if stage == "collect" or already else float(contract.get("worker_memory_gib", 28))
+            startup = contract.get("worker_startup_available_gib")
+            startup_bytes = None if startup is None else int(min(float(startup), allowance + 8) * 2**30)
             execution = execute_worker(request, execution_dir, timeout_seconds=limits[stage],
-                                       memory_limit_bytes=int(allowance * 2**30), worker_command=command)
+                                       memory_limit_bytes=int(allowance * 2**30), worker_command=command,
+                                       startup_available_bytes=startup_bytes)
             executions.append(execution)
             history = [{"path": str(p), **json.loads(p.read_text())}
                        for p in sorted(directory.glob("guarded-*/execution-*/execution.json"))]
