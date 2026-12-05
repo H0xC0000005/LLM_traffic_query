@@ -133,7 +133,10 @@ def status_snapshot(study):
             "uncertain_charge_upper_usd": sum(row["accounted_usd"] for row in uncertain),
             "pending_reservations_usd": sum(row["accounted_usd"] for row in requests if row["status"] == "reserved"),
             "api_accounting_cap_usd": budget["limit_usd"], "api_dispatch_deadline": budget.get("deadline_utc"),
-            "active_guard_receipts": guards, "quality_read": False}
+            "active_guard_receipts": guards,
+            "active_guard_receipts_exhaustive": False,
+            "active_guard_receipts_scope": "Only study-local guard.json files. Urban and native peer workers also use other execution/status receipts; an empty list is not evidence that those workers are idle.",
+            "quality_read": False}
 
 
 def quality_rows(study, plans):
