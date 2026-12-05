@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
@@ -11,6 +12,11 @@ from uuid import uuid4
 
 import yaml
 
+from .contracts import (
+    ContractValidationError, validate_assembly_contract, validate_code_contract,
+    validate_information_contract, validate_plan_contract,
+    runtime_bindings_manifest,
+)
 from .io_utils import append_jsonl, dump_yaml, load_yaml, write_text, write_yaml
 from .llm import LLMClient
 from .models import LLMCallLog, Message
@@ -51,7 +57,12 @@ class Phase3Orchestrator:
         interactive: bool = True,
         enable_assembler_web_search: bool = False,
         reuse_unchanged_assembly: bool = False,
+        validate_contract: bool = False,
+        workflow_variant: str = "reference",
+        preserve_assembler_plans: bool = False,
     ) -> None:
+        if workflow_variant not in {"reference", "contract"}:
+            raise ValueError(f"Unknown workflow variant {workflow_variant!r}.")
         self.phase12_run_dir = Path(phase12_run_dir)
         self.expert_stats_csv = Path(expert_stats_csv)
         self.baseline_stats_csv = Path(baseline_stats_csv)
@@ -65,6 +76,9 @@ class Phase3Orchestrator:
         self.interactive = interactive
         self.enable_assembler_web_search = enable_assembler_web_search
         self.reuse_unchanged_assembly = reuse_unchanged_assembly
+        self.validate_contract = validate_contract
+        self.workflow_variant = workflow_variant
+        self.preserve_assembler_plans = preserve_assembler_plans or validate_contract
 
         self.evaluator_templates = TemplateStore(load_yaml(self.evaluator_template_path))
         self.expert_templates = TemplateStore(load_yaml(self.expert_template_path))
@@ -73,6 +87,7 @@ class Phase3Orchestrator:
         task_yaml = load_yaml(self.task_variables_path)
         self.task_variables = dict(task_yaml.get("variables", {}))
         self.task_id = task_yaml.get("task_id", "task")
+        self.information_contract = self.task_variables.get("information_contract")
 
         self.call_index = 0
         self.round_id = 3
@@ -102,16 +117,32 @@ class Phase3Orchestrator:
         self._load_inputs()
         self._preflight_validate()
         write_yaml(self.output_dir / "preflight_report.yaml", self.preflight_report)
+        if self.validate_contract:
+            self._check_contract("information", validate_information_contract(self.information_contract))
+            write_yaml(self.output_dir / "resolved_information_contract.yaml", self.information_contract)
+            self._check_contract_artifacts("source", self.expert_feature_plans, self.expert_code_pieces)
+            self._check_contract("source_assembly", validate_assembly_contract(
+                self._qualified_assembly_metadata(), self.expert_code_pieces, self.information_contract))
 
         self._call_evaluator()
         self._show_phase3_object("Evaluator feedback", self.evaluator_feedback)
         self._pause("Review evaluator feedback. Press ENTER to apply expert corrections.")
 
         self._apply_expert_corrections()
+        if self.validate_contract:
+            self._check_contract_artifacts("corrected", self.updated_expert_feature_plans,
+                                           self.updated_expert_code_pieces)
         self._show_phase3_object("Expert corrections", self._redact_code_fields(self.expert_corrections))
         self._pause("Review expert corrections. Press ENTER to assemble the phase-3 feature function.")
 
         result = self._assemble_feature_function()
+        if self.validate_contract:
+            self._check_contract("corrected_assembly", validate_assembly_contract(
+                result, self.updated_expert_code_pieces, self.information_contract))
+        if self.validate_contract or self.preserve_assembler_plans:
+            manifest = runtime_bindings_manifest(result, extractor_sha256=sha256(
+                (self.output_dir / "assembled_feature_function.py").read_bytes()).hexdigest())
+            (self.output_dir / "runtime_bindings.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         self._show_phase3_object("Phase-3 assembler result", self._redact_code_fields(result))
         self._pause("Review phase-3 assembler result. Press ENTER to finish phase 3.")
         return result
@@ -284,7 +315,7 @@ class Phase3Orchestrator:
             "expert_feature_stats_yaml": dump_yaml(self.expert_stats_rows),
             "baseline_feature_stats_yaml": dump_yaml(self.baseline_stats_rows),
             "baseline_feature_semantics": self.baseline_feature_semantics,
-            "task_specific_statistical_policy": str(self.task_variables.get("task_specific_statistical_policy", "")),
+            "task_specific_statistical_policy": self._statistical_policy(),
         }
         messages = self.evaluator_templates.render_messages("phase3.evaluator", context)
         call_id, result = self._run_llm_call("evaluator", None, "phase3.evaluator", messages)
@@ -329,6 +360,15 @@ class Phase3Orchestrator:
             raise ValueError(f"Evaluator feedback expert_id mismatch. missing={missing}, extra={extra}")
         return root
 
+    def _statistical_policy(self) -> str:
+        # Older task files use one shared Phase-3 policy. An explicitly supplied
+        # evaluator policy takes precedence; otherwise deliver that existing
+        # static policy to the evaluator as well as the correcting expert.
+        policy = self.task_variables.get("task_specific_statistical_policy")
+        if policy is None:
+            policy = self.task_variables.get("task_specific_phase3_policy", "")
+        return "" if policy is None else str(policy)
+
     def _apply_expert_corrections(self) -> None:
         if self.evaluator_feedback is None:
             raise RuntimeError("Evaluator feedback must exist before expert corrections.")
@@ -357,6 +397,16 @@ class Phase3Orchestrator:
             )
             context = self._expert_context(expert_id, feedback)
             messages = self.expert_templates.render_messages(template_key, context)
+            if self.validate_contract:
+                messages.append(Message(role="user", content=(
+                    "Retain the existing faithful-realization metadata in every updated required_inputs "
+                    "and required_observables entry: name, meaning, unit, source_fields, availability, "
+                    "state_kind, owner, fallback_if_missing and any declared binding "
+                    "(kind, literal cache_path, format and columns). Preserve fit/transform ownership and "
+                    "the broad feature semantics under this same one-shot statistical correction. "
+                    "No new information or additional correction round is available. Information contract:\n"
+                    + dump_yaml(self.information_contract)
+                )))
             call_id, result = self._run_llm_call("expert_phase3_correction", expert_id, template_key, messages)
             try:
                 parsed = parse_yaml_response(result.text)
@@ -536,6 +586,13 @@ class Phase3Orchestrator:
                 "unresolved_items": [],
             },
         })
+        if self.validate_contract:
+            qualified = self._qualified_assembly_metadata()
+            result["information_bindings"] = deepcopy(qualified.get("information_bindings"))
+        elif self.preserve_assembler_plans and (self.phase12_run_dir / "assembler_result.yaml").exists():
+            qualified = self._qualified_assembly_metadata()
+            if isinstance(qualified.get("information_bindings"), list):
+                result["information_bindings"] = deepcopy(qualified["information_bindings"])
         copyfile(source, self.output_dir / "assembled_feature_function.py")
         copyfile(mapping, self.output_dir / "expert_feature_mapping.yaml")
         write_yaml(self.output_dir / "assembly_reuse.yaml", {
@@ -550,7 +607,9 @@ class Phase3Orchestrator:
 
     def _expert_feature_plans_for_assembler(self) -> dict[str, dict[str, Any]]:
         return {
-            expert_id: {"expert_id": expert_id, "response": self._drop_assembler_duplicate_fields(record.get("response", record))}
+            expert_id: {"expert_id": expert_id, "response": self._drop_assembler_duplicate_fields(
+                record.get("response", record).get("feature_plan", record.get("response", record))
+                if self.preserve_assembler_plans else record.get("response", record))}
             for expert_id, record in self.updated_expert_feature_plans.items()
         }
 
@@ -590,7 +649,35 @@ class Phase3Orchestrator:
         context.setdefault("external_reference_context_yaml", "[]")
         context.setdefault("task_specific_statistical_policy", "")
         context.setdefault("task_specific_phase3_policy", "")
+        if self.validate_contract:
+            context["information_contract_yaml"] = dump_yaml(self.information_contract)
+            context["workflow_variant"] = self.workflow_variant
         return context
+
+    def _check_contract(self, name: str, report: dict[str, Any]) -> None:
+        write_yaml(self.output_dir / "contract_checks" / f"{name}.yaml", report)
+        if not report["ok"]:
+            raise ContractValidationError(report)
+
+    def _check_contract_artifacts(self, prefix: str, plans: dict[str, Any], codes: dict[str, Any]) -> None:
+        if set(plans) != set(codes):
+            self._check_contract(prefix, {"stage": prefix, "ok": False,
+                "errors": ["Plans and code pieces have different expert IDs."], "warnings": [], "limits": []})
+        for expert_id, plan in plans.items():
+            self._check_contract(f"{prefix}_plan_{expert_id}", validate_plan_contract(plan, self.information_contract))
+            self._check_contract(f"{prefix}_code_{expert_id}", validate_code_contract(
+                codes[expert_id], plan, self.information_contract))
+
+    def _qualified_assembly_metadata(self) -> dict[str, Any]:
+        path = self.phase12_run_dir / "assembler_result.yaml"
+        assembly = load_yaml(path)
+        if not isinstance(assembly, dict):
+            raise ValueError("Contract-checked input requires assembler_result.yaml with information bindings.")
+        source = (self.phase12_run_dir / "assembled_feature_function.py").read_text(encoding="utf-8")
+        if (assembly.get("feature_engineering_function_code") != source
+                or assembly.get("expert_feature_mapping") != self.expert_feature_mapping):
+            raise ValueError("Qualified assembly metadata does not match its actual source and mapping.")
+        return assembly
 
     def _assembler_tools(self) -> list[dict[str, Any]] | None:
         if not self.enable_assembler_web_search:
@@ -675,6 +762,9 @@ class Phase3Orchestrator:
                 "interactive": self.interactive,
                 "enable_assembler_web_search": self.enable_assembler_web_search,
                 "reuse_unchanged_assembly": self.reuse_unchanged_assembly,
+                **({"validate_contract": True} if self.validate_contract else {}),
+                **({"workflow_variant": self.workflow_variant} if self.workflow_variant != "reference" else {}),
+                **({"preserve_assembler_plans": True} if self.preserve_assembler_plans else {}),
             },
         )
 

@@ -1,0 +1,76 @@
+# Qualified component plan; no full-cohort execution without the named batch release.
+version: 1
+variables:
+  bp_data: '${repo}/tests/energy_prediction/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features'
+  a_phase3: '${repo}/launch_runs/ashrae_improve1/A_phase3_approved_20261201_sole_correction/jobs/ashrae-improve1-A-approved-phase3/result'
+  a_json_mapping: '${repo}/temp_content/milestones/m2_improve1/four_expert_A_runtime_20261201/feature_mapping.json'
+  fixed_context: '${repo}/temp_content/milestones/m2_improve1/full_supplied_context_20261201T133517Z/context/manifest.json'
+defaults:
+  script: '${repo}/experiments/ashrae/run_refinement.py'
+  python: '${python_energy}'
+  cwd: '${repo}'
+  env:
+    PYTHONUNBUFFERED: '1'
+  inputs:
+    - '${bp_data}'
+    - '${repo}/experiments/ashrae/refinement_variants.py'
+    - '${repo}/experiments/ashrae/legacy_components.py'
+    - '${repo}/experiments/ashrae/bp_transfer.py'
+    - '${repo}/experiments/ashrae/evaluation.py'
+    - '${repo}/experiments/ashrae/context_provider.py'
+    - '${repo}/tests/energy_prediction/expert_feature_extractor.py'
+jobs:
+  - id: ashrae-improve1-L-no-BP-scoped-fit
+    stage: ashrae.improve1.bp-output-ablation
+    args:
+      --condition: L-no-BP
+      --legacy-input-view: historical
+      --legacy-execution: scoped
+      --data-parquet: '${bp_data}'
+      --output-dir: '${job_dir}/results'
+      --stage: fit
+      --arms: base_plus
+      --seed: 155
+      --num-threads: 0
+      --n-estimators: 12000
+      --min-data-in-leaf: 500
+      --early-stopping-rounds: 200
+      --run: true
+    outputs:
+      settings: '${job_dir}/results/evaluation_settings.json'
+      metrics: '${job_dir}/results/metrics.json'
+  - id: ashrae-improve1-A-plus-BP-fit
+    stage: ashrae.improve1.bp-transfer
+    args:
+      --condition: A-plus-BP
+      --legacy-execution: scoped
+      --extractor: '${a_phase3}/assembled_feature_function.py'
+      --mapping: '${a_json_mapping}'
+      --extractor-fit-target: log1p
+      --context-bindings: '${a_phase3}/runtime_bindings.json'
+      --context-artifact: '${fixed_context}'
+      --data-parquet: '${bp_data}'
+      --output-dir: '${job_dir}/results'
+      --stage: fit
+      --arms: base_plus
+      --seed: 155
+      --num-threads: 0
+      --n-estimators: 12000
+      --min-data-in-leaf: 500
+      --early-stopping-rounds: 200
+      --run: true
+    inputs:
+      - '${bp_data}'
+      - '${repo}/experiments/ashrae/refinement_variants.py'
+      - '${repo}/experiments/ashrae/legacy_components.py'
+      - '${repo}/experiments/ashrae/bp_transfer.py'
+      - '${repo}/experiments/ashrae/evaluation.py'
+      - '${repo}/experiments/ashrae/context_provider.py'
+      - '${repo}/tests/energy_prediction/expert_feature_extractor.py'
+      - '${a_phase3}/assembled_feature_function.py'
+      - '${a_json_mapping}'
+      - '${a_phase3}/runtime_bindings.json'
+      - '${fixed_context}'
+    outputs:
+      settings: '${job_dir}/results/evaluation_settings.json'
+      metrics: '${job_dir}/results/metrics.json'

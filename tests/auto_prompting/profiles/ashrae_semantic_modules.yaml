@@ -1,0 +1,22 @@
+# Standalone run configuration for run_feature_modules.py; default CLI is --plan.
+# Copy and fill the __SET__ fields for a released study, or let the launcher
+# materialize this profile with explicit per-job overrides. Dates belong to the
+# current authorization and are intentionally not permanent defaults here.
+schema_version: aprompt.semantic_modules.run.v1
+recipe: revision
+construction: false
+development_revision: true
+root_candidate: '__SET_FROZEN_COMMON_ROOT_CANDIDATE_JSON__'
+construction_initial: ''
+profile: tests/auto_prompting/templates/energy_improve1_context.yaml
+data_parquet: tests/energy_prediction/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features
+context_artifact: temp_content/milestones/m2_improve1/full_supplied_context_20261201T133517Z/context/manifest.json
+fixture: temp_content/milestones/m2_improve1/context_integration_20261201T133612Z/bounded_prepared.parquet
+construction_observations: '__SET_TARGET_FREE_SUPPORT_PARQUET_WHEN_CONSTRUCTION_ENABLED__'
+construction_observation_manifest: '__SET_SUPPORT_MANIFEST_WHEN_CONSTRUCTION_ENABLED__'
+python_energy: '__SET_ENERGY_INTERPRETER__'
+python_supervisor: '__SET_PSUTIL_SUPERVISOR_INTERPRETER__'
+shared_dir: '__SET_SHARED_STUDY_DIRECTORY__'
+output_dir: '__SET_DISTINCT_RECIPE_OUTPUT_DIRECTORY__'
+due_utc: '__SET_RELEASED_STUDY_DUE_UTC__'
+start_before_utc: '__SET_RELEASED_NEW_HEAVY_JOB_CUTOFF_UTC__'

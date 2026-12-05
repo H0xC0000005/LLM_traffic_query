@@ -1,0 +1,63 @@
+# Complete the archived GPT-6.2 Sol/high formation with ONE GPT-6.1 Sol/high
+# correction. This is a mixed-stage diagnostic continuation, not a new R0.
+version: 1
+variables:
+  archived_phase12: '${repo}/launch_runs/ashrae_m2/20261130T092731Z_f3c74eb4/jobs/ashrae-sol-high-phase12/result'
+  archived_task_vars: '${repo}/launch_runs/ashrae_m2/20261130T092731Z_f3c74eb4/jobs/ashrae-sol-high-phase12/inputs/task_vars.yaml'
+  archived_stats: '${repo}/launch_runs/ashrae_m2/20261130T094444Z_994ee318/jobs/ashrae-proposed-development/results'
+defaults:
+  python: '${python_llm}'
+  cwd: '${repo}/tests/auto_prompting'
+  env:
+    PYTHONUNBUFFERED: '1'
+    APROMPT_USAGE_LOG: '${job_dir}/usage.jsonl'
+jobs:
+  - id: ashrae-archived-sol62-to-sol61-phase3
+    stage: ashrae.archived-reference.mixed-model-one-correction
+    script: '${repo}/tests/auto_prompting/run_phase_3.py'
+    wall_timeout_seconds: 3700
+    args:
+      --phase12-run-dir: '${archived_phase12}'
+      --task-vars: '${archived_task_vars}'
+      --expert-stats-csv: '${archived_stats}/expert_stats.csv'
+      --baseline-stats-csv: '${archived_stats}/baseline_stats.csv'
+      --baseline-feature-description: '${archived_stats}/baseline_description.json'
+      --evaluator-template: '${repo}/tests/auto_prompting/templates/template_phase3_evaluator_general.yaml'
+      --expert-template: '${repo}/tests/auto_prompting/templates/template_phase3_expert_correction.yaml'
+      --assembler-template: '${repo}/tests/auto_prompting/templates/template_phase2_dedup.yaml'
+      --workflow-variant: reference
+      --preserve-assembler-plans: true
+      --record-raw-responses: true
+      --reuse-unchanged-assembly: true
+      --output-dir: '${job_dir}/result'
+      --model-meta: gpt5.1
+      --model: gpt-6.1-sol
+      --reasoning-effort: high
+      --max-output-tokens: 32768
+      --request-timeout-seconds: 600
+      --api-max-retries: 0
+      --non-interactive: true
+    inputs:
+      - '${archived_task_vars}'
+      - '${archived_phase12}/final_topics.yaml'
+      - '${archived_phase12}/expert_feature_plans.yaml'
+      - '${archived_phase12}/expert_code_pieces.yaml'
+      - '${archived_phase12}/expert_feature_mapping.yaml'
+      - '${archived_phase12}/assembled_feature_function.py'
+      - '${archived_stats}/expert_stats.csv'
+      - '${archived_stats}/baseline_stats.csv'
+      - '${archived_stats}/baseline_description.json'
+      - '${archived_stats}/feature_stats_manifest.json'
+      - '${archived_stats}/evaluation_settings.json'
+      - '${repo}/tests/auto_prompting/templates/template_phase3_evaluator_general.yaml'
+      - '${repo}/tests/auto_prompting/templates/template_phase3_expert_correction.yaml'
+      - '${repo}/tests/auto_prompting/templates/template_phase2_dedup.yaml'
+      - '${repo}/tests/auto_prompting/aprompt/llm.py'
+      - '${repo}/tests/auto_prompting/aprompt/phase3_orchestrator.py'
+      - '${repo}/tests/auto_prompting/aprompt/recording.py'
+    outputs:
+      extractor: '${job_dir}/result/assembled_feature_function.py'
+      mapping: '${job_dir}/result/expert_feature_mapping.yaml'
+      corrections: '${job_dir}/result/expert_corrections.yaml'
+      evaluator_feedback: '${job_dir}/result/evaluator_feedback.yaml'
+      preflight_report: '${job_dir}/result/preflight_report.yaml'

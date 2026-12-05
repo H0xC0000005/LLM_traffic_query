@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+from hashlib import sha256
+import json
 from typing import Any
 from uuid import uuid4
 
+from .contracts import (
+    ContractValidationError, validate_assembly_contract, validate_code_contract,
+    validate_information_contract, validate_plan_contract,
+    runtime_bindings_manifest,
+)
 from .io_utils import append_jsonl, dump_yaml, write_text, write_yaml
 from .llm import LLMClient
 from .models import ExpertState, LLMCallLog, Message
@@ -34,7 +41,13 @@ class TopicToCodeOrchestrator:
         call_index: int = 0,
         enable_feature_plan_web_search: bool = False,
         enable_assembler_web_search: bool = False,
+        workflow_variant: str = "reference",
+        information_contract: dict[str, Any] | None = None,
+        baseline_feature_semantics: str | None = None,
+        preserve_assembler_plans: bool = False,
     ) -> None:
+        if workflow_variant not in {"reference", "contract"}:
+            raise ValueError(f"Unknown workflow variant {workflow_variant!r}.")
         self.experts = experts
         self.template_store = template_store
         self.task_variables = task_variables
@@ -48,10 +61,38 @@ class TopicToCodeOrchestrator:
         self.assembler_result: dict[str, Any] | None = None
         self.enable_feature_plan_web_search = enable_feature_plan_web_search
         self.enable_assembler_web_search = enable_assembler_web_search
+        self.workflow_variant = workflow_variant
+        self.information_contract = (information_contract if information_contract is not None
+                                     else task_variables.get("information_contract"))
+        self.baseline_feature_semantics = (
+            baseline_feature_semantics if baseline_feature_semantics is not None
+            else str(task_variables.get("baseline_feature_semantics", ""))
+        )
+        self.contract_checks_enabled = workflow_variant != "reference"
+        self.preserve_assembler_plans = preserve_assembler_plans or self.contract_checks_enabled
 
     def run(self) -> dict[str, Any]:
         self.run_dir.mkdir(parents=True, exist_ok=True)
+        if self.preserve_assembler_plans:
+            write_yaml(self.run_dir / "assembler_plan_propagation.yaml", {
+                "preserve_assembler_plans": True,
+                "reason": "Keep dedicated plan content before de-duplicating nested repeated context.",
+                "common_plumbing_repair": True,
+                "contract_metadata_required": self.contract_checks_enabled,
+            })
+        if self.contract_checks_enabled:
+            self._check_contract("information", validate_information_contract(self.information_contract))
+            write_yaml(self.run_dir / "resolved_information_contract.yaml", self.information_contract)
+            write_yaml(self.run_dir / "workflow_refinement.yaml", {
+                "workflow_variant": self.workflow_variant,
+                "contract_checks_enabled": True,
+                "extra_llm_repair_calls": 0,
+                "statistical_correction_passes": 1,
+            })
         self._generate_feature_plans()
+        if self.contract_checks_enabled:
+            for expert_id, record in self.expert_feature_plans.items():
+                self._check_contract(f"plan_{expert_id}", validate_plan_contract(record, self.information_contract))
         self._show_phase2_object("Scenario-specific feature plans", self.expert_feature_plans)
         self._pause("Review the expert feature plans above. Press ENTER to synthesize expert code pieces.")
 
@@ -141,6 +182,10 @@ class TopicToCodeOrchestrator:
             )
 
         write_yaml(self.run_dir / "expert_code_pieces.yaml", self.expert_code_pieces)
+        if self.contract_checks_enabled:
+            for expert_id, record in self.expert_code_pieces.items():
+                self._check_contract(f"code_{expert_id}", validate_code_contract(
+                    record, self.expert_feature_plans[expert_id], self.information_contract))
 
     def _assemble_feature_function(self) -> dict[str, Any]:
         expert_topic_mapping = [
@@ -174,6 +219,13 @@ class TopicToCodeOrchestrator:
             response_text=result.text,
             parsed=parsed,
         )
+        if self.contract_checks_enabled:
+            self._check_contract("assembly", validate_assembly_contract(
+                parsed, self.expert_code_pieces, self.information_contract))
+        if self.contract_checks_enabled or self.preserve_assembler_plans:
+            manifest = runtime_bindings_manifest(parsed, extractor_sha256=sha256(
+                (self.run_dir / "assembled_feature_function.py").read_bytes()).hexdigest())
+            (self.run_dir / "runtime_bindings.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         return parsed
 
 
@@ -184,9 +236,15 @@ class TopicToCodeOrchestrator:
     def _expert_feature_plans_for_assembler(self) -> dict[str, dict[str, Any]]:
         result: dict[str, dict[str, Any]] = {}
         for expert_id, record in self.expert_feature_plans.items():
+            payload = record.get("response", record)
+            # The legacy filter also removes a top-level feature_plan wrapper.
+            # The separately opted-in common plumbing repair retains the plan.
+            # It is also available to reference recipes without metadata checks.
+            if self.preserve_assembler_plans:
+                payload = payload.get("feature_plan", payload)
             result[expert_id] = {
                 "expert_id": expert_id,
-                "response": self._drop_assembler_duplicate_fields(record.get("response", record)),
+                "response": self._drop_assembler_duplicate_fields(payload),
             }
         return result
 
@@ -235,7 +293,18 @@ class TopicToCodeOrchestrator:
         context = dict(self.task_variables)
         # Safe default for templates that support retrieval/RAG context, while keeping it task-configurable.
         context.setdefault("external_reference_context_yaml", "[]")
+        if self.contract_checks_enabled:
+            context.update(
+                workflow_variant=self.workflow_variant,
+                information_contract_yaml=dump_yaml(self.information_contract),
+                baseline_feature_semantics=self.baseline_feature_semantics,
+            )
         return context
+
+    def _check_contract(self, name: str, report: dict[str, Any]) -> None:
+        write_yaml(self.run_dir / "contract_checks" / f"{name}.yaml", report)
+        if not report["ok"]:
+            raise ContractValidationError(report)
 
     def _log_call(
         self,

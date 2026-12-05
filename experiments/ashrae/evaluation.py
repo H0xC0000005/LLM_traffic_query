@@ -104,6 +104,8 @@ def _extract_stage(
     columns: list[str],
     y_fit: np.ndarray,
     fit_target: str,
+    observer: Callable[..., Any] | None = None,
+    stage: str | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     # Supply a positional index so a persisted row key cannot enter the feature code.
     fit_input = fit.loc[:, columns].reset_index(drop=True)
@@ -120,6 +122,11 @@ def _extract_stage(
     )
     if fit_features.shape[1] == 0 or not fit_features.columns.equals(predict_features.columns):
         raise ValueError("Extractor must return the same nonempty feature schema during fit and transform.")
+    if observer is not None:
+        observer(
+            "extracted", stage=stage, cache=cache, fit_features=fit_features,
+            predict_features=predict_features, fit_frame=fit, predict_frame=predict,
+        )
     return fit_features, predict_features
 
 
@@ -162,9 +169,11 @@ def evaluate_fold(
     learner: Mapping[str, float | int],
     extractor: Callable[..., pd.DataFrame] | None = None,
     extractor_columns: Sequence[str] | None = None,
+    extractor_extra_context: Sequence[str] = (),
     extractor_fit_target: str = "log1p",
     arms: Iterable[str] | None = None,
     return_score_features: bool = False,
+    observer: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Fit matched LightGBM arms for one prepared chronological fold.
 
@@ -187,9 +196,12 @@ def evaluate_fold(
     raw = _validate_columns(frame, raw_columns, view="raw learner view", forbidden=_NON_PREDICTORS)
     base = _validate_columns(frame, base_columns, view="engineered learner view", forbidden=_NON_PREDICTORS)
     if needs_additions:
+        extra_context = set(extractor_extra_context)
+        if extra_context:
+            _validate_columns(frame, list(extractor_extra_context), view="explicit extra extractor context", forbidden=_NON_PREDICTORS)
         observed = _validate_columns(
             frame, raw if extractor_columns is None else extractor_columns,
-            view="extractor inputs", forbidden=set(frame.columns).difference(set(raw) | _EXTRACTOR_CONTEXT),
+            view="extractor inputs", forbidden=set(frame.columns).difference(set(raw) | _EXTRACTOR_CONTEXT | extra_context),
         )
     unknown = set(learner).difference(DEFAULT_LEARNER)
     if unknown:
@@ -210,6 +222,7 @@ def evaluate_fold(
             LOGGER.info("%s: extracting features for %s fit and %s evaluation rows", stage, len(fit_frame), len(predict_frame))
             fit_features, predict_features = _extract_stage(
                 fit_frame, predict_frame, extractor, observed, y_fit, extractor_fit_target,
+                observer=observer, stage=stage,
             )
 
         for arm in selected:
@@ -226,16 +239,21 @@ def evaluate_fold(
                 booster = lgb.train(
                     params, train_set, num_boost_round=int(settings["n_estimators"]),
                     valid_sets=[validation],
-                    callbacks=[lgb.early_stopping(
+                    callbacks=(observer("callbacks", stage=stage, arm=arm) if observer else []) + [lgb.early_stopping(
                         stopping_rounds=int(settings["early_stopping_rounds"]), first_metric_only=True,
                         min_delta=float(settings["early_stopping_min_delta"]), verbose=False,
                     )],
                 )
                 iters[arm] = int(booster.best_iteration or settings["n_estimators"])
+                if observer is not None:
+                    observer("fitted", stage=stage, arm=arm, booster=booster, best_iteration=iters[arm])
                 del validation
             else:
                 LOGGER.info("%s: training LightGBM arm %s for %s rounds", stage, arm, iters[arm])
-                booster = lgb.train(params, train_set, num_boost_round=iters[arm])
+                booster = lgb.train(
+                    params, train_set, num_boost_round=iters[arm],
+                    callbacks=observer("callbacks", stage=stage, arm=arm) if observer else None,
+                )
                 predictions = booster.predict(x_predict, num_iteration=iters[arm], num_threads=int(settings["num_threads"]))
                 metrics[arm] = {
                     "rmsle": float(np.sqrt(np.mean(np.square(y_predict - predictions)))),
@@ -244,6 +262,12 @@ def evaluate_fold(
                     "best_iteration": iters[arm],
                     "columns": list(x_predict.columns),
                 }
+                if observer is not None:
+                    observer(
+                        "fitted", stage=stage, arm=arm, booster=booster,
+                        best_iteration=iters[arm], score_frame=predict_frame,
+                        predictions=predictions, target_log1p=y_predict,
+                    )
             del booster, train_set, x_predict
         del fit_frame, fit_features, y_fit, y_predict
 

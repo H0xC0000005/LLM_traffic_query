@@ -37,6 +37,44 @@ Execution requires `--run` explicitly. For example, after reviewing the plan:
 & $launchPython -m launchers.run --config launchers/configs/prompting.yaml --local launchers/configs/local.yaml --select energy-phase12 --run
 ```
 
+### Energy refinement in the improvement checkout
+
+`ashrae_improve1_workflow.yaml` selects the reference or A contract recipe.
+The former B-fixed/B-full collective-review flow is excluded from active code and
+launch options; its exact source, templates, recipes and historical-result pointers
+are archived under `temp_content/milestones/m2_improve1/B_archive_20261203T084740Z/`.
+Its model, correction stage and task profile are explicit; select a single job
+before running. A generated artifact's `runtime_bindings.json`
+declares any caller-owned calendar/weather inputs. Missing transport metadata
+must be resolved before opting into automatic context binding. Historical
+extractors and their original cache behavior remain separate diagnostic controls.
+
+The target-free context preparation has its own plan/run entry point:
+
+```powershell
+$pythonEnergy = 'E:\anaconda3\envs\energy_pred\python.exe'
+$preparedData = 'tests/energy_prediction/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features'
+$newContextDir = 'temp_content/ashrae_context_new_run'
+& $pythonEnergy experiments/ashrae/context_provider.py --source-parquet $preparedData --bindings experiments/ashrae/shared_context_bindings.json --output-dir $newContextDir --plan
+```
+
+Replace `--plan` with `--run` to prepare fixed supplied calendar/weather tables.
+Preparation reads only declared exogenous columns, retains calendar uncertainty
+and existing weather missingness, and rejects conflicting known weather values.
+It does not interpolate, generate features or train a learner. The manifest pins
+table hashes and source provenance. Context is independent of learner query
+selection and uses the already agreed supplied-input policy, which permits
+calendar/weather information across chronological partitions.
+
+`experiments/ashrae/run_refinement.py --condition custom` accepts a frozen
+extractor/mapping plus `--context-bindings` and `--context-artifact`. It installs
+independent context copies before each feature-fitting stage and checks that
+generated code preserves them. A binding's column list specifies named fields;
+the provider uses canonical column order. `--statistics-only` exports development
+feature summaries with no learner fit. Full-cohort fitting retains its separate
+run approval and resource checks. See the active improvement plan and handoff
+under `temp_content/milestones/` for the released scope and measured evidence.
+
 Credentials come from the launching shell. Prompting uses `OPENAI_API_KEY`;
 the existing LLM-FE code requires `API_KEY` (the launcher supplies the inherited
 `OPENAI_API_KEY` under that name when necessary). The launcher does not automatically
@@ -209,6 +247,57 @@ the original source statements in a fresh process and consolidates verified
 earlier outputs with the new refit, preserving the failed attempt. The adapter
 and inputs are snapshotted with the recovery job. This recipe is for that pinned
 partial study; a fresh four-fold study uses the original recipe above.
+
+## Independent semantic feature modules
+
+`ashrae_semantic_modules.yaml` exposes `ashrae-semantic-control`,
+`ashrae-semantic-revision` (module 3 only), `ashrae-semantic-construction`
+(module 2 only), and `ashrae-semantic-combined` (3+2). The materialized study
+profile has independent `construction` and `development_revision` booleans.
+With construction disabled, the driver never imports or calls module 2.
+Select revision first, then diagnose construction independently from the same
+frozen common root, then run the declared combination. No job depends on or
+automatically launches another recipe, root generation, or an extra training arm.
+
+```powershell
+& $launchPython -m launchers.run --config launchers/configs/ashrae_semantic_modules.yaml `
+  --local launchers/configs/local.yaml --select ashrae-semantic-revision --jobs 1 `
+  --var semantic_root_candidate=E:/path/to/frozen/common_root/candidate.json `
+  --var semantic_api_budget_file=E:/repos/LLM_traffic_query_branching/temp_content/milestones/semantic_modules_20261203/api_budget.json `
+  --output-root launch_runs/semantic_modules --plan
+```
+
+Review the resolved job before replacing `--plan` with `--run`. The default is
+plan only; the generic launcher's `--run` without `--select` executes all four
+jobs. The API ledger is passed explicitly as `APROMPT_BUDGET_FILE`; usage goes
+to each job's `usage.jsonl`. `semantic_shared_dir` defaults to `${run_dir}/shared`
+and can identify the same compatible saved evaluations in later selected jobs.
+For combined initialization, set `semantic_construction_initial` to the exact
+selected module-2 candidate JSON to request reuse; its empty default performs
+the declared combined construction instead of selecting an earlier winner.
+
+For construction-enabled recipes, also set `semantic_construction_observations`
+and `semantic_construction_observation_manifest` to the prepared target-free
+support sample and its provenance. These differ from `semantic_fixture`, which
+checks execution and may have narrow population coverage. The current study's
+4,096-row support sample spans meter, primary use and month; its stratified
+counts do not estimate population frequencies. Observation probes use the energy
+interpreter, return aggregates only, and receive neither labels nor learner
+results. Disabled construction does not consume these optional settings.
+
+For direct use, copy `tests/auto_prompting/profiles/ashrae_semantic_modules.yaml`,
+fill its placeholders, set `APROMPT_BUDGET_FILE`, and invoke
+`run_feature_modules.py --config <profile.yaml> --plan` or explicitly `--run`.
+The reusable profile leaves dates unset; this launcher's fixed due/start cutoffs
+apply only to the 3-4 December 2026 overnight authorization. A later release
+must supply its applicable dates and supervisor policy.
+
+These recipes compare complete representations on the fixed ASHRAE development
+split and `base_plus` arm. Module 3 admits only named aggregate task feedback;
+standalone module 2 remains outcome independent within its run. Results support
+conditional comparisons from one common root, not an untouched-holdout claim or
+a general advantage over ordinary feature search. Statistical correction remains
+the separately declared distribution-review opportunity, distinct from module 3.
 
 ## SemanticUrban development recipes
 

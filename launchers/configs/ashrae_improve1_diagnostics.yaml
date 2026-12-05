@@ -1,0 +1,50 @@
+# Plan first; full-cohort execution still requires a sized, released batch.
+version: 1
+variables:
+  data_parquet: '${repo}/tests/energy_prediction/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features'
+  seed: 155
+defaults:
+  script: '${repo}/experiments/ashrae/run_refinement.py'
+  python: '${python_energy}'
+  cwd: '${repo}'
+  env:
+    PYTHONUNBUFFERED: '1'
+  inputs:
+    - '${data_parquet}'
+    - '${repo}/experiments/ashrae/refinement_variants.py'
+    - '${repo}/experiments/ashrae/refinement_evidence.py'
+    - '${repo}/experiments/ashrae/evaluation.py'
+    - '${repo}/experiments/ashrae/correction.py'
+jobs:
+  - id: 'ashrae-improve1-${condition}-fit'
+    stage: ashrae.improve1.diagnostic-fit
+    matrix:
+      condition: [base, S0, S-calendar, S-no-adjacency, S-calendar-no-sameday, L-full, L-no-BP, T, T-plus-BP]
+    args:
+      --condition: '${condition}'
+      --stage: fit
+      --data-parquet: '${data_parquet}'
+      --output-dir: '${job_dir}/results'
+      --seed: '${seed}'
+      --run: true
+    outputs:
+      settings: '${job_dir}/results/evaluation_settings.json'
+      metrics: '${job_dir}/results/metrics.json'
+  - id: 'ashrae-improve1-${condition}-statistics'
+    stage: ashrae.improve1.statistics-only
+    matrix:
+      condition: [S0, S-calendar, S-no-adjacency, S-calendar-no-sameday, L-full, L-no-BP, T, T-plus-BP]
+    args:
+      --condition: '${condition}'
+      --stage: statistics
+      --data-parquet: '${data_parquet}'
+      --output-dir: '${job_dir}/results'
+      --run: true
+    outputs:
+      settings: '${job_dir}/results/evaluation_settings.json'
+      metrics: '${job_dir}/results/metrics.json'
+      mapping: '${job_dir}/results/feature_mapping.json'
+      baseline_stats: '${job_dir}/results/baseline_stats.csv'
+      expert_stats: '${job_dir}/results/expert_stats.csv'
+      baseline_description: '${job_dir}/results/baseline_description.json'
+      feature_stats_manifest: '${job_dir}/results/feature_stats_manifest.json'

@@ -1,0 +1,101 @@
+# Four explicitly selected recipes. Default launcher action is read-only --plan.
+# No producer/dependency implicitly generates a root or launches another recipe.
+version: 1
+variables:
+  semantic_root_candidate: '__SET_FROZEN_COMMON_ROOT_CANDIDATE_JSON__'
+  semantic_api_budget_file: '__SET_EXISTING_SHARED_API_BUDGET_JSON__'
+  semantic_construction_initial: ''
+  semantic_task_profile: '${repo}/tests/auto_prompting/templates/energy_improve1_context.yaml'
+  semantic_study_profile: '${repo}/tests/auto_prompting/profiles/ashrae_semantic_modules.yaml'
+  semantic_data_parquet: '${repo}/tests/energy_prediction/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features'
+  semantic_context_artifact: '${repo}/temp_content/milestones/m2_improve1/full_supplied_context_20261201T133517Z/context/manifest.json'
+  semantic_fixture: '${repo}/temp_content/milestones/m2_improve1/context_integration_20261201T133612Z/bounded_prepared.parquet'
+  # Only construction-enabled recipes consume these target-free support files.
+  # They are distinct from the small technical qualification fixture above.
+  semantic_construction_observations: '__SET_TARGET_FREE_SUPPORT_PARQUET__'
+  semantic_construction_observation_manifest: '__SET_TARGET_FREE_SUPPORT_MANIFEST_JSON__'
+  semantic_shared_dir: '${run_dir}/shared'
+  python_supervisor: 'E:/anaconda3/python.exe'
+  # This overnight release only (3-4 December 2026, Singapore time). A later
+  # study needs its own explicitly released deadlines and applicable supervisor.
+  semantic_due_utc: '2026-12-03T20:50:00+00:00'
+  semantic_start_before_utc: '2026-12-03T19:30:00+00:00'
+  semantic_construction:
+    control: false
+    revision: false
+    construction: true
+    combined: true
+  semantic_development_revision:
+    control: false
+    revision: true
+    construction: false
+    combined: true
+  semantic_initial_by_recipe:
+    control: ''
+    revision: ''
+    construction: ''
+    combined: '${semantic_construction_initial}'
+
+defaults:
+  python: '${python_llm}'
+  cwd: '${repo}'
+  env:
+    PYTHONUNBUFFERED: '1'
+    PYTHONDONTWRITEBYTECODE: '1'
+    APROMPT_USAGE_LOG: '${job_dir}/usage.jsonl'
+    APROMPT_BUDGET_FILE: '${semantic_api_budget_file}'
+
+jobs:
+  - id: 'ashrae-semantic-${recipe}'
+    stage: 'ashrae.semantic_modules.${recipe}'
+    matrix:
+      recipe: [control, revision, construction, combined]
+    script: '${repo}/tests/auto_prompting/run_feature_modules.py'
+    wall_timeout_seconds: 32400
+    yaml_inputs:
+      study:
+        source: '${semantic_study_profile}'
+        overrides:
+          recipe: '${recipe}'
+          construction: '${semantic_construction.${recipe}}'
+          development_revision: '${semantic_development_revision.${recipe}}'
+          root_candidate: '${semantic_root_candidate}'
+          construction_initial: '${semantic_initial_by_recipe.${recipe}}'
+          profile: '${semantic_task_profile}'
+          data_parquet: '${semantic_data_parquet}'
+          context_artifact: '${semantic_context_artifact}'
+          fixture: '${semantic_fixture}'
+          construction_observations: '${semantic_construction_observations}'
+          construction_observation_manifest: '${semantic_construction_observation_manifest}'
+          python_energy: '${python_energy}'
+          python_supervisor: '${python_supervisor}'
+          shared_dir: '${semantic_shared_dir}'
+          output_dir: '${job_dir}/study'
+          due_utc: '${semantic_due_utc}'
+          start_before_utc: '${semantic_start_before_utc}'
+    args:
+      --config: '${yaml_inputs.study}'
+      --run: true
+    inputs:
+      - '${yaml_inputs.study}'
+      - '${semantic_root_candidate}'
+      - '${semantic_api_budget_file}'
+      - '${semantic_task_profile}'
+      - '${semantic_context_artifact}'
+      - '${semantic_fixture}'
+      - '${semantic_data_parquet}'
+      - '${repo}/tests/auto_prompting/aprompt/semantic_study_state.py'
+      - '${repo}/tests/auto_prompting/aprompt/development_revision.py'
+      - '${repo}/tests/auto_prompting/aprompt/candidate_realization.py'
+      - '${repo}/tests/auto_prompting/aprompt/semantic_llm.py'
+      - '${repo}/tests/auto_prompting/aprompt/llm.py'
+      - '${repo}/tests/auto_prompting/aprompt/api_budget.py'
+      - '${repo}/experiments/ashrae/development_feedback.py'
+      - '${repo}/experiments/ashrae/qualify_semantic_candidate.py'
+      - '${repo}/experiments/feature_workflow/supervise.py'
+    outputs:
+      selected_candidate: '${job_dir}/study/selected_candidate.json'
+      result: '${job_dir}/study/result.json'
+      api_usage:
+        path: '${job_dir}/usage.jsonl'
+        required: false

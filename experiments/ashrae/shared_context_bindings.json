@@ -1,0 +1,22 @@
+{
+  "schema_version": "ashrae.context_bindings.v1",
+  "bindings": [
+    {
+      "name": "common_calendar",
+      "kind": "calendar",
+      "format": "dataframe",
+      "columns": ["timestamp", "IsHoliday"],
+      "cache_path": ["provided_context", "calendar"]
+    },
+    {
+      "name": "common_weather",
+      "kind": "weather",
+      "format": "dataframe",
+      "columns": ["site_id", "timestamp", "air_temperature", "cloud_coverage", "dew_temperature", "precip_depth_1_hr", "sea_level_pressure", "wind_direction", "wind_speed"],
+      "cache_path": ["provided_context", "weather"]
+    }
+  ],
+  "provenance": {
+    "role": "Same admitted fixed context opportunity for all newly generated comparison recipes; historical variants keep their original bindings."
+  }
+}

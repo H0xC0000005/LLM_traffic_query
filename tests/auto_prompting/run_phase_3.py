@@ -9,6 +9,7 @@ import yaml
 from aprompt.llm import LLMClient, OpenAIResponsesClient
 from aprompt.models import LLMResult, Message
 from aprompt.phase3_orchestrator import Phase3Orchestrator
+from aprompt.refinement_dry_run import RefinementPhase3DryRunClient
 
 
 class Phase3DryRunClient(LLMClient):
@@ -218,16 +219,28 @@ def main() -> None:
     parser.add_argument("--reasoning-effort", help="Override the model profile's reasoning effort.")
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--max-output-tokens", type=int, default=None)
+    parser.add_argument("--request-timeout-seconds", type=float)
+    parser.add_argument("--api-max-retries", type=int)
     parser.add_argument("--assembler-web-search", action="store_true")
     parser.add_argument("--reuse-unchanged-assembly", action="store_true",
                         help="Retain the qualified source and mapping exactly when every expert keeps its code.")
+    parser.add_argument("--validate-contract", action="store_true",
+                        help="Check opted-in realization metadata before and after the single correction; adds no LLM calls.")
+    parser.add_argument("--workflow-variant", default="reference",
+                        choices=["reference", "contract"],
+                        help="Record the reference or A formation recipe; this applies the existing statistical correction.")
+    parser.add_argument("--preserve-assembler-plans", action="store_true",
+                        help="Keep the dedicated concrete-plan content in the assembler prompt for any recipe.")
     parser.add_argument("--non-interactive", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--record-raw-responses", action="store_true",
+                        help="Preserve transport responses before parsing and statistical-feedback validation.")
     args = parser.parse_args()
 
     phase12_run_dir = Path(args.phase12_run_dir)
     if args.dry_run:
-        llm = Phase3DryRunClient(_expert_ids_from_phase12_run(phase12_run_dir))
+        llm = (RefinementPhase3DryRunClient(phase12_run_dir) if args.validate_contract
+               else Phase3DryRunClient(_expert_ids_from_phase12_run(phase12_run_dir)))
     else:
         llm = OpenAIResponsesClient(
             model=args.model,
@@ -236,7 +249,13 @@ def main() -> None:
             max_output_tokens=args.max_output_tokens,
             store=False,
             reasoning_effort=args.reasoning_effort,
+            request_timeout_seconds=args.request_timeout_seconds,
+            api_max_retries=args.api_max_retries,
         )
+
+    if args.record_raw_responses:
+        from aprompt.recording import RecordingClient
+        llm = RecordingClient(llm, Path(args.output_dir) / "raw_transport")
 
     orchestrator = Phase3Orchestrator(
         phase12_run_dir=phase12_run_dir,
@@ -252,6 +271,9 @@ def main() -> None:
         interactive=not args.non_interactive,
         enable_assembler_web_search=args.assembler_web_search,
         reuse_unchanged_assembly=args.reuse_unchanged_assembly,
+        validate_contract=args.validate_contract,
+        workflow_variant=args.workflow_variant,
+        preserve_assembler_plans=args.preserve_assembler_plans,
     )
     orchestrator.run()
 

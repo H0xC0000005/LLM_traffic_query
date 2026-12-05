@@ -24,6 +24,15 @@ templates:
             inactive scenario states, unused categories, transition states,
             boundary cases, safety cases, or other semantically sparse phenomena.
 
+            Unordered categorical features require nominal interpretation. Their numeric
+            category codes may appear only because the statistics exporter uses codes
+            to summarize an observed distribution. Code mean, standard deviation, range
+            and percentiles do not measure semantic magnitude or meaningful distances.
+            Use declared dtype, feature mapping, missingness and coverage to interpret
+            these features. Do not impose ordinal rescaling, centering, clipping or a
+            numeric scale correction based only on unordered category-code moments.
+            An arbitrary zero code is not by itself evidence of an inactive category.
+
             Your output must be one complete YAML document parsable by yaml.safe_load.
             Use conservative YAML formatting: quote short string scalars with double quotes,
             use block scalars for long text, and never place unquoted colons, braces,

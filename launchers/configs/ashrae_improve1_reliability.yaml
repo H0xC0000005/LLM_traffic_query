@@ -1,0 +1,74 @@
+# C1 component proposal only; each substantial job still needs checkpoint release.
+version: 1
+variables:
+  reliability_data: '${repo}/tests/energy_prediction/dataset/ashrae-energy-prediction/processed_features/ashrae_train_cleaned_plus_manual_features'
+  r0_corrected: '${repo}/launch_runs/ashrae_improve1_pilots/R0_correction_20261202_01/jobs/energy-R0-sole-correction/result'
+  r0_qualified: '${repo}/temp_content/milestones/m2_improve1/R0_live_20261202_01/corrected_qualification'
+  fixed_context: '${repo}/temp_content/milestones/m2_improve1/full_supplied_context_20261201T133517Z/context/manifest.json'
+defaults:
+  script: '${repo}/experiments/ashrae/run_refinement.py'
+  python: '${python_energy}'
+  cwd: '${repo}'
+  env:
+    PYTHONUNBUFFERED: '1'
+  inputs:
+    - '${reliability_data}'
+    - '${repo}/experiments/ashrae/refinement_variants.py'
+    - '${repo}/experiments/ashrae/legacy_components.py'
+    - '${repo}/experiments/ashrae/evaluation.py'
+    - '${repo}/tests/energy_prediction/expert_feature_extractor.py'
+jobs:
+  - id: ashrae-improve1-L-no-BP-no-reliability-fit
+    stage: ashrae.improve1.reliability-output-ablation
+    args:
+      --condition: L-no-BP-no-reliability
+      --legacy-input-view: historical
+      --legacy-execution: scoped
+      --data-parquet: '${reliability_data}'
+      --output-dir: '${job_dir}/results'
+      --stage: fit
+      --arms: base_plus
+      --seed: 155
+      --num-threads: 0
+      --n-estimators: 12000
+      --min-data-in-leaf: 500
+      --early-stopping-rounds: 200
+      --run: true
+    outputs:
+      settings: '${job_dir}/results/evaluation_settings.json'
+      metrics: '${job_dir}/results/metrics.json'
+  - id: ashrae-improve1-R0-plus-reliability-fit
+    stage: ashrae.improve1.reliability-transfer
+    args:
+      --condition: R0-plus-reliability
+      --legacy-execution: scoped
+      --extractor: '${r0_corrected}/assembled_feature_function.py'
+      --mapping: '${r0_qualified}/feature_mapping.json'
+      --extractor-fit-target: log1p
+      --context-bindings: '${r0_qualified}/runtime_bindings.json'
+      --context-artifact: '${fixed_context}'
+      --data-parquet: '${reliability_data}'
+      --output-dir: '${job_dir}/results'
+      --stage: fit
+      --arms: base_plus
+      --seed: 155
+      --num-threads: 0
+      --n-estimators: 12000
+      --min-data-in-leaf: 500
+      --early-stopping-rounds: 200
+      --run: true
+    inputs:
+      - '${reliability_data}'
+      - '${repo}/experiments/ashrae/refinement_variants.py'
+      - '${repo}/experiments/ashrae/legacy_components.py'
+      - '${repo}/experiments/ashrae/reliability_transfer.py'
+      - '${repo}/experiments/ashrae/evaluation.py'
+      - '${repo}/experiments/ashrae/context_provider.py'
+      - '${repo}/tests/energy_prediction/expert_feature_extractor.py'
+      - '${r0_corrected}/assembled_feature_function.py'
+      - '${r0_qualified}/feature_mapping.json'
+      - '${r0_qualified}/runtime_bindings.json'
+      - '${fixed_context}'
+    outputs:
+      settings: '${job_dir}/results/evaluation_settings.json'
+      metrics: '${job_dir}/results/metrics.json'

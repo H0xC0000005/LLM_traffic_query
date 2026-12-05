@@ -43,10 +43,25 @@ class OpenAIResponsesClient(LLMClient):
         store: bool = False,
         *,
         reasoning_effort: str | None = None,
+        request_timeout_seconds: float | None = None,
+        api_max_retries: int | None = None,
     ) -> None:
         from openai import OpenAI
 
-        self.client = OpenAI()
+        client_options: dict[str, Any] = {}
+        if request_timeout_seconds is not None:
+            if request_timeout_seconds <= 0:
+                raise ValueError("request_timeout_seconds must be positive")
+            client_options["timeout"] = request_timeout_seconds
+        if api_max_retries is not None:
+            if api_max_retries < 0:
+                raise ValueError("api_max_retries must be nonnegative")
+            client_options["max_retries"] = api_max_retries
+        if os.environ.get("APROMPT_BUDGET_FILE"):
+            if api_max_retries not in (None, 0):
+                raise ValueError("Budgeted API calls require zero SDK retries")
+            client_options["max_retries"] = 0
+        self.client = OpenAI(**client_options)
         self.model_meta = model_meta or os.environ.get("OPENAI_MODEL_META")
         self.reasoning: dict[str, Any] | None = None
 
@@ -76,6 +91,10 @@ class OpenAIResponsesClient(LLMClient):
         self.store = store
         self.usage_log_path = os.environ.get("APROMPT_USAGE_LOG")
         self.completed_requests = 0
+        self.api_budget = None
+        if os.environ.get("APROMPT_BUDGET_FILE"):
+            from .api_budget import ApiBudget
+            self.api_budget = ApiBudget(os.environ["APROMPT_BUDGET_FILE"])
 
     def generate(self, messages: list[Message],     
                  *,
@@ -95,7 +114,22 @@ class OpenAIResponsesClient(LLMClient):
         if tools is not None:
             kwargs["tools"] = tools
 
-        response = self.client.responses.create(**kwargs)
+        reservation = None
+        if self.api_budget is not None:
+            reservation, tool_limit = self.api_budget.reserve(
+                model=self.model, max_output_tokens=self.max_output_tokens,
+                tools=tools, input_payload=api_input)
+            kwargs["service_tier"] = "default"
+            if tools:
+                kwargs["max_tool_calls"] = tool_limit
+        try:
+            response = self.client.responses.create(**kwargs)
+        except Exception as error:
+            if reservation is not None:
+                self.api_budget.failed(reservation, type(error).__name__)
+            raise
+        if reservation is not None:
+            self.api_budget.complete(reservation, response)
         self.completed_requests += 1
         if self.usage_log_path:
             self._record_usage(response)

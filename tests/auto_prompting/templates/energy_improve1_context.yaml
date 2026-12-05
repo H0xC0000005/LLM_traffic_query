@@ -1,0 +1,891 @@
+schema_version: task_variables.v1
+task_id: energy_forecasting_improve1_supplied_context
+variables:
+  task_name: building energy consumption forecasting
+  general_prior: 'The task is to produce effective supplementary feature representations
+    for forecasting civilian-building energy consumption.
+
+    Each row represents a timestamped building-meter observation with building metadata,
+    nearby weather readings, and calendar context.
+
+    The prediction target is a future energy meter reading, so the task is temporal
+    forecasting rather than random-timestep interpolation or in-filling.
+
+    Buildings are anonymous: building identity is not available, and feature design
+    must rely on the supplied building properties, meter type, weather, time, and
+    other listed observables.
+
+    You are working with peer experts to analyze distinct semantic factors and produce
+    complementary feature families for this forecasting task.
+
+    '
+  scenario_prior: 'The prepared dataset is evaluated chronologically. Earlier labels
+    train the learner, and later labels remain on its scoring side. Experts receive
+    no target values, learner predictions or scores.
+
+    The supplied preprocessed weather series is permitted exogenous context, including
+    its established interpolation/backfill. Calendar context may span a split when
+    supplied independently of scoring queries. This permission does not permit fitting
+    on held-out targets or inferring context only from whichever transform rows happen
+    to be batched together.
+
+    Runtime code may fit declared state on its training partition. Inner and outer
+    fits have separate caches. meter_reading is log1p(kWh) during fitting and is absent
+    during transform. A direct same-row target-derived output is forbidden.
+
+    The caller owns cache lifetime. Each algorithm namespaces its state and declares
+    source fields, units, fit/transform behavior and fallback when context is genuinely
+    unavailable. Keep row order and index unchanged.
+
+    Missing metadata/weather may remain after the shared preprocessing. Preserve meaningful
+    missingness and documented fallback behavior; do not introduce a blanket zero-fill
+    rule. The historical full-year cohort and preprocessing are unchanged.
+
+    '
+  scenario_instance: 'Each row is an anonymous building-meter observation. Only these
+    extractor fields and explicitly supplied context/cache state are admitted:
+
+    - meter [category]: Meter type: 0 electricity, 1 chilled water, 2 steam, 3 hot
+    water.
+
+    - primary_use [category]: Supplied building activity category.
+
+    - square_feet [square_foot]: Gross building floor area; may be missing.
+
+    - year_built [year]: Supplied construction/opening year; may be missing.
+
+    - floor_count [count]: Supplied number of floors; may be missing.
+
+    - air_temperature [degC]: Prepared outdoor air temperature.
+
+    - cloud_coverage [okta]: Prepared cloud coverage, usually 0 to 8.
+
+    - dew_temperature [degC]: Prepared dew-point temperature.
+
+    - precip_depth_1_hr [mm]: Prepared one-hour precipitation depth.
+
+    - sea_level_pressure [hPa]: Prepared sea-level air pressure.
+
+    - wind_direction [degree]: Prepared circular wind bearing.
+
+    - wind_speed [m/s]: Prepared wind speed.
+
+    - day [category]: Calendar day of month, 1 to 31.
+
+    - hour [category]: Hour of day, 0 to 23.
+
+    - weekday [category]: Weekday, Monday=0 to Sunday=6.
+
+    - IsHoliday [boolean]: Alias of is_holiday_any: union of US, Canada, UK and Ireland
+    holiday flags, not a site-specific holiday flag.
+
+    - timestamp [timestamp]: Supplied site-local hourly timestamp.
+
+    - site_id [category]: Shared weather-site grouping key; do not emit as a feature.
+
+    - is_day_off_or_holiday [boolean]: weekday >= 5 or IsHoliday == 1.
+
+    - year_built_cat [category]: Categorical copy of supplied year_built; no observed
+    category labels are supplied here.
+
+    - meter_reading [log1p(kWh)]: Training-only fitting target; absent from transform
+    data.
+
+
+    Building identity is unavailable. The learner baseline and extractor input view
+    are distinct.
+
+
+    The downstream engineered baseline already contains the following 28 predictors.
+    This is static semantic information, not observed distributions or learner settings.
+    The baseline description does not make additional baseline columns available as
+    extractor inputs. Experts should reason about supplementary information rather
+    than merely passing through existing inputs.
+
+    - meter [category]: Meter type: 0 electricity, 1 chilled water, 2 steam, 3 hot
+    water. Construction: Supplied prepared column, unchanged.
+
+    - primary_use [category]: Supplied building activity category. Construction: Supplied
+    prepared column, unchanged.
+
+    - square_feet [square_foot]: Gross building floor area; may be missing. Construction:
+    Supplied prepared column, unchanged.
+
+    - floor_count [count]: Supplied number of floors; may be missing. Construction:
+    Supplied prepared column, unchanged.
+
+    - air_temperature [degC]: Prepared outdoor air temperature. Construction: Supplied
+    prepared column, unchanged.
+
+    - cloud_coverage [okta]: Prepared cloud coverage, usually 0 to 8. Construction:
+    Supplied prepared column, unchanged.
+
+    - dew_temperature [degC]: Prepared dew-point temperature. Construction: Supplied
+    prepared column, unchanged.
+
+    - precip_depth_1_hr [mm]: Prepared one-hour precipitation depth. Construction:
+    Supplied prepared column, unchanged.
+
+    - sea_level_pressure [hPa]: Prepared sea-level air pressure. Construction: Supplied
+    prepared column, unchanged.
+
+    - wind_direction [degree]: Prepared circular wind bearing. Construction: Supplied
+    prepared column, unchanged.
+
+    - wind_speed [m/s]: Prepared wind speed. Construction: Supplied prepared column,
+    unchanged.
+
+    - hour_sin [dimensionless]: sin(2*pi*hour/24). Construction: sin(2*pi*hour/24).
+
+    - hour_cos [dimensionless]: cos(2*pi*hour/24). Construction: cos(2*pi*hour/24).
+
+    - dayofweek [category]: timestamp.dayofweek, Monday=0 to Sunday=6. Construction:
+    timestamp.dayofweek, Monday=0 to Sunday=6.
+
+    - doy_sin [dimensionless]: sin(2*pi*dayofyear/365.25), with dayofyear starting
+    at 1. Construction: sin(2*pi*dayofyear/365.25), with dayofyear starting at 1.
+
+    - doy_cos [dimensionless]: cos(2*pi*dayofyear/365.25), with dayofyear starting
+    at 1. Construction: cos(2*pi*dayofyear/365.25), with dayofyear starting at 1.
+
+    - is_weekend [boolean]: timestamp.dayofweek >= 5. Construction: timestamp.dayofweek
+    >= 5.
+
+    - is_na_holiday [boolean]: timestamp.date in the union of holidays.US and holidays.Canada
+    calendars. Construction: timestamp.date in the union of holidays.US and holidays.Canada
+    calendars.
+
+    - is_eu_holiday [boolean]: timestamp.date in the union of holidays.UnitedKingdom
+    and holidays.Ireland calendars. Construction: timestamp.date in the union of holidays.UnitedKingdom
+    and holidays.Ireland calendars.
+
+    - is_holiday_any [boolean]: is_na_holiday == 1 or is_eu_holiday == 1; same date-based
+    union for every site. Construction: is_na_holiday == 1 or is_eu_holiday == 1;
+    same date-based union for every site.
+
+    - is_business_hours [boolean]: not weekend AND not is_holiday_any AND 8 <= hour
+    <= 18; both hour endpoints included. Construction: not weekend AND not is_holiday_any
+    AND 8 <= hour <= 18; both hour endpoints included.
+
+    - CDH_18C [degC]: max(0, air_temperature - 18); a per-hour-row temperature deviation,
+    not a rolling integral. Construction: max(0, air_temperature - 18); a per-hour-row
+    temperature deviation, not a rolling integral.
+
+    - HDH_18C [degC]: max(0, 18 - air_temperature); a per-hour-row temperature deviation,
+    not a rolling integral. Construction: max(0, 18 - air_temperature); a per-hour-row
+    temperature deviation, not a rolling integral.
+
+    - is_hot_24C [boolean]: air_temperature > 24 (strict inequality). Construction:
+    air_temperature > 24 (strict inequality).
+
+    - is_cold_10C [boolean]: air_temperature < 10 (strict inequality). Construction:
+    air_temperature < 10 (strict inequality).
+
+    - dewpoint_depression [degC]: air_temperature - dew_temperature. Construction:
+    air_temperature - dew_temperature.
+
+    - log_sqft [dimensionless]: log1p(square_feet). Construction: log1p(square_feet).
+
+    - year_built_clipped [year]: year_built when 1900 <= year_built <= 2018; otherwise
+    missing. The historical operation masks invalid years, rather than clipping them
+    to an endpoint. Construction: year_built when 1900 <= year_built <= 2018; otherwise
+    missing. The historical operation masks invalid years, rather than clipping them
+    to an endpoint.
+
+
+    The caller supplies the same fixed target-free context opportunity to every compared
+    recipe:
+
+    - cache["provided_context"]["calendar"] is an independent DataFrame with timestamp
+    and IsHoliday, covering supplied dates under the exact four-country union convention.
+    Calendar timestamp represents the local calendar date. Conflicting date flags
+    remain conflicting/unknown; missing facts are not nonholidays.
+
+    - cache["provided_context"]["weather"] is an independent DataFrame with site_id,
+    timestamp, air_temperature, cloud_coverage, dew_temperature, precip_depth_1_hr,
+    sea_level_pressure, wind_direction and wind_speed. It consolidates the supplied
+    prepared site/hour observations, retaining missing values without further interpolation.
+    No labels, building IDs, learner predictions or scores are included.
+
+    These tables are prepared once from the admitted supplied exogenous view, independently
+    of learner fit/score query selection. They may span chronological splits under
+    the accepted supplied-weather/calendar policy. Their existence does not permit
+    using future targets or fitting supervised state on held-out rows.
+
+    Read caller-owned context without mutation. Keep private fitted state in each
+    expert''s own namespace and use separate inner/outer caches. Use the fixed context
+    to interpret query rows; do not reconstruct it from transform batches. A genuine
+    missing or conflicting source fact remains unknown.
+
+    For caller-provided context, declare a machine binding with kind=calendar or weather,
+    format=dataframe, columns listing the admitted source fields, and cache_path as
+    a list of literal dictionary keys. The common paths are ["provided_context", "calendar"]
+    and ["provided_context", "weather"]. A declaration at a common path must preserve
+    that supplied table''s complete schema, even when the feature reads only some
+    of its columns; a narrower table needs a distinct explicit path. A dotted namespace
+    is one literal key, not a path to split. If a different binding is needed, make
+    its exact path and table schema explicit for the caller adapter.
+
+    '
+  feature_plan_prior: 'The feature plan should explain how the expert''s final semantic
+    topic can be operationalized for the given building-energy forecasting dataset.
+
+    The plan should have either an important logical relationship to future energy
+    demand or a plausible relationship to forecasting robustness under temporal drift.
+
+    The expert should actively determine how its responsible topic can be represented
+    using the available dataset fields, leakage-safe historical information, cacheable
+    training-only state, or explicit default parameters.
+
+
+    If retrieval tools, external references, literature snippets, engineering reports,
+    standards, or established analytic models are available, use them to support the
+    feature plan and summarize their contribution.
+
+    If no external reference is available, rely on the supplied task and scenario
+    prior and explicitly state that no external reference was used.
+
+
+    The plan should identify the closest available observables or defensible proxies
+    for the responsible topic.
+
+    It must not depend on building identity, unavailable future data, or arbitrary
+    fields outside the manifest.
+
+    If historical aggregation or fitted state is proposed, the plan must state the
+    chronological fit/transform boundary, cache content, grouping keys, and inference-time
+    fallback.
+
+    Direct target-derived row features are forbidden.
+
+
+    The feature family should be semantically coherent and specific enough to represent
+    one clean factor or one tightly related group of factors.
+
+    It may be useful only for a subset of building types, meter types, weather regimes,
+    or calendar conditions when that limitation is made explicit.
+
+    Outputs should be quantifiable for each input row and should preserve the DataFrame
+    index.
+
+    Prefer a compact feature family over an unnecessarily large expansion; approximately
+    two to five outputs is a useful default when the semantics permit it, but it is
+    not a hard limit.
+
+
+    The plan should consider numeric representation deliberately.
+
+    Continuous physical quantities, bounded scores, ratios, cyclic values, categorical
+    indicators, and missingness indicators may require different representations.
+
+    Avoid gratuitously sparse, unstable, non-finite, or confusing outputs.
+
+    Explain any clipping, saturation, logarithm, ratio, category encoding, or normalization
+    in semantic terms rather than applying it mechanically.'
+  expert_code_synthesis_prior: 'Implement the expert''s coherent feature plan as procedural
+    Python using only the admitted extractor fields, explicit defaults and supplied
+    context/cache. Preserve the input index, row count and order; do not mutate inputs
+    or append raw predictor columns as new outputs.
+
+    Preserve the declared information policy: supplied exogenous weather/calendar
+    context is allowed; fitted target state is training-only; transform must work
+    without meter_reading. Namespace state and preserve its intended lifetime across
+    calls. Explicitly describe unavailable-context fallbacks.
+
+    Numeric scales, units, missingness and output names must be stable. Use safe arithmetic;
+    retain missing values where the declared representation requires them. Do not
+    silently reinterpret unknown context as observed negative evidence. Document assembler
+    integration requirements.
+
+    '
+  expert_feature_function_contract: "Produce a Python function or code piece following\
+    \ this style:\n\ndef <feature_name_as_function_name>(\n    df: pd.DataFrame,\n\
+    \    *,\n    cache: dict | None = None,\n    fit: bool = False,\n    <hyperparameters_with_defaults_only>,\n\
+    \    **kwargs: Any,\n) -> pd.DataFrame:\n    \"\"\"\n    <summary of algorithm,\
+    \ no more than 50 words>\n    <I/O and parameter documentation>\n    <output-column\
+    \ layout and semantic meaning>\n    <fit/transform and cache usage documentation>\n\
+    \    \"\"\"\n    <body>\n\nThe returned YAML field `feature_code` must contain\
+    \ the code as a block string.\nThe function must return a newly created pandas\
+    \ DataFrame containing only the expert's engineered feature columns.\nIts index\
+    \ and row count must exactly match `df`.\nThe function must not modify `df` in\
+    \ place or return original input columns.\n\n`fit=False` is the safe default.\n\
+    When `fit=False`, the function must not read `meter_reading`.\nIf `fit=True` is\
+    \ supported, target-dependent fitting must use only historical training rows and\
+    \ store all fitted state in the supplied cache; later calls with `fit=False` must\
+    \ work without the target column.\nThe code should remain target-independent if\
+    \ a correct fit/transform protocol is unnecessary or ambiguous.\n\nOnly true hyperparameters,\
+    \ explicit external constants, and compatibility `**kwargs` may appear beyond\
+    \ `df`, `cache`, and `fit`.\nIf details require assembler-level integration, document\
+    \ them in `assembler_notes` rather than hiding unresolved dependencies.\n"
+  assembler_prior: 'Assemble the expert code pieces while preserving their semantic
+    algorithms and final canonical plans. Resolve shared utilities and interfaces
+    without inventing unavailable data. Preserve expert ownership and output order.
+    Merge true duplicated computation where behavior is unchanged, while retaining
+    semantically distinct features.
+
+    The caller owns external cache lifetime. Do not clear the cache; namespace static,
+    training-fitted and chronological state separately. Preserve explicit training-fit/target-free-transform
+    boundaries and the permitted exogenous weather/calendar context. Do not derive
+    the supplied context solely from transform batches.
+
+    Return a new feature-only DataFrame aligned exactly with the input index. Do not
+    mutate inputs or return target/identity/raw timestamp columns. Preserve meaningful
+    missingness, stable units, documented fallbacks and the final expert-to-column
+    mapping.
+
+    '
+  assembler_function_contract: "Generate a single combined Python function with this\
+    \ signature style:\n\ndef extract_expert_features(\n    df: pd.DataFrame,\n  \
+    \  *,\n    cache: dict | None = None,\n    fit: bool = False,\n    <hyperparameters_with_defaults_only>,\n\
+    \    **kwargs: Any,\n) -> pd.DataFrame:\n    \"\"\"\n    <summary of algorithm,\
+    \ no more than 100 words>\n    <I/O and parameter documentation>\n    <output-column\
+    \ layout and expert-to-feature mapping summary>\n    <fit/transform and cache\
+    \ usage documentation>\n    \"\"\"\n    <body>\n\nThe caller will provide `df`,\
+    \ may provide the external cache, and may explicitly set `fit`.\n`**kwargs` is\
+    \ for caller compatibility only; the core feature computation must not depend\
+    \ on hidden required values in `**kwargs`.\nOnly true hyperparameters or fixed\
+    \ external constants with safe defaults may be exposed as additional keyword parameters.\n\
+    \nThe default `fit=False` call must work without `meter_reading`.\nDirect target-derived\
+    \ output features are forbidden.\nIf `fit=True` is implemented, target-dependent\
+    \ state may be learned only from historical training rows, must be stored in cache,\
+    \ and must be reusable in later `fit=False` calls without target access.\nNever\
+    \ infer the chronological split from future information or fit on the complete\
+    \ train-plus-evaluation DataFrame.\n\nThe function must create and return a new\
+    \ pandas DataFrame containing only engineered feature columns.\nIt must preserve\
+    \ the input index, row count, and row order exactly.\nIt must not mutate `df`,\
+    \ append original columns, return the target, or return timestamp directly as\
+    \ a raw model feature.\nOutput column names must be unique and deterministic.\n\
+    Handle unsafe arithmetic explicitly. Missing outputs are permitted when their\
+    \ semantics and learner handling are documented; do not blanket-fill legitimate\
+    \ missing values.\n\nThe final YAML response must include `expert_feature_mapping`.\n\
+    Mapping indices are inclusive at `start` and exclusive at `end`, and they must\
+    \ correspond to the final deterministic output-column order.\nEach mapped dimension\
+    \ should identify the output column name, semantic meaning, and expected numeric\
+    \ scale or categorical representation so later feedback can be routed to the responsible\
+    \ expert."
+  external_reference_context_yaml: '[]'
+  baseline_feature_semantics: 'The downstream engineered baseline already contains
+    the following 28 predictors. This is static semantic information, not observed
+    distributions or learner settings. The baseline description does not make additional
+    baseline columns available as extractor inputs. Experts should reason about supplementary
+    information rather than merely passing through existing inputs.
+
+    - meter [category]: Meter type: 0 electricity, 1 chilled water, 2 steam, 3 hot
+    water. Construction: Supplied prepared column, unchanged.
+
+    - primary_use [category]: Supplied building activity category. Construction: Supplied
+    prepared column, unchanged.
+
+    - square_feet [square_foot]: Gross building floor area; may be missing. Construction:
+    Supplied prepared column, unchanged.
+
+    - floor_count [count]: Supplied number of floors; may be missing. Construction:
+    Supplied prepared column, unchanged.
+
+    - air_temperature [degC]: Prepared outdoor air temperature. Construction: Supplied
+    prepared column, unchanged.
+
+    - cloud_coverage [okta]: Prepared cloud coverage, usually 0 to 8. Construction:
+    Supplied prepared column, unchanged.
+
+    - dew_temperature [degC]: Prepared dew-point temperature. Construction: Supplied
+    prepared column, unchanged.
+
+    - precip_depth_1_hr [mm]: Prepared one-hour precipitation depth. Construction:
+    Supplied prepared column, unchanged.
+
+    - sea_level_pressure [hPa]: Prepared sea-level air pressure. Construction: Supplied
+    prepared column, unchanged.
+
+    - wind_direction [degree]: Prepared circular wind bearing. Construction: Supplied
+    prepared column, unchanged.
+
+    - wind_speed [m/s]: Prepared wind speed. Construction: Supplied prepared column,
+    unchanged.
+
+    - hour_sin [dimensionless]: sin(2*pi*hour/24). Construction: sin(2*pi*hour/24).
+
+    - hour_cos [dimensionless]: cos(2*pi*hour/24). Construction: cos(2*pi*hour/24).
+
+    - dayofweek [category]: timestamp.dayofweek, Monday=0 to Sunday=6. Construction:
+    timestamp.dayofweek, Monday=0 to Sunday=6.
+
+    - doy_sin [dimensionless]: sin(2*pi*dayofyear/365.25), with dayofyear starting
+    at 1. Construction: sin(2*pi*dayofyear/365.25), with dayofyear starting at 1.
+
+    - doy_cos [dimensionless]: cos(2*pi*dayofyear/365.25), with dayofyear starting
+    at 1. Construction: cos(2*pi*dayofyear/365.25), with dayofyear starting at 1.
+
+    - is_weekend [boolean]: timestamp.dayofweek >= 5. Construction: timestamp.dayofweek
+    >= 5.
+
+    - is_na_holiday [boolean]: timestamp.date in the union of holidays.US and holidays.Canada
+    calendars. Construction: timestamp.date in the union of holidays.US and holidays.Canada
+    calendars.
+
+    - is_eu_holiday [boolean]: timestamp.date in the union of holidays.UnitedKingdom
+    and holidays.Ireland calendars. Construction: timestamp.date in the union of holidays.UnitedKingdom
+    and holidays.Ireland calendars.
+
+    - is_holiday_any [boolean]: is_na_holiday == 1 or is_eu_holiday == 1; same date-based
+    union for every site. Construction: is_na_holiday == 1 or is_eu_holiday == 1;
+    same date-based union for every site.
+
+    - is_business_hours [boolean]: not weekend AND not is_holiday_any AND 8 <= hour
+    <= 18; both hour endpoints included. Construction: not weekend AND not is_holiday_any
+    AND 8 <= hour <= 18; both hour endpoints included.
+
+    - CDH_18C [degC]: max(0, air_temperature - 18); a per-hour-row temperature deviation,
+    not a rolling integral. Construction: max(0, air_temperature - 18); a per-hour-row
+    temperature deviation, not a rolling integral.
+
+    - HDH_18C [degC]: max(0, 18 - air_temperature); a per-hour-row temperature deviation,
+    not a rolling integral. Construction: max(0, 18 - air_temperature); a per-hour-row
+    temperature deviation, not a rolling integral.
+
+    - is_hot_24C [boolean]: air_temperature > 24 (strict inequality). Construction:
+    air_temperature > 24 (strict inequality).
+
+    - is_cold_10C [boolean]: air_temperature < 10 (strict inequality). Construction:
+    air_temperature < 10 (strict inequality).
+
+    - dewpoint_depression [degC]: air_temperature - dew_temperature. Construction:
+    air_temperature - dew_temperature.
+
+    - log_sqft [dimensionless]: log1p(square_feet). Construction: log1p(square_feet).
+
+    - year_built_clipped [year]: year_built when 1900 <= year_built <= 2018; otherwise
+    missing. The historical operation masks invalid years, rather than clipping them
+    to an endpoint. Construction: year_built when 1900 <= year_built <= 2018; otherwise
+    missing. The historical operation masks invalid years, rather than clipping them
+    to an endpoint.'
+  static_baseline_features:
+  - name: meter
+    meaning: 'Meter type: 0 electricity, 1 chilled water, 2 steam, 3 hot water'
+    unit: category
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - meter
+  - name: primary_use
+    meaning: Supplied building activity category
+    unit: category
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - primary_use
+  - name: square_feet
+    meaning: Gross building floor area; may be missing
+    unit: square_foot
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - square_feet
+  - name: floor_count
+    meaning: Supplied number of floors; may be missing
+    unit: count
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - floor_count
+  - name: air_temperature
+    meaning: Prepared outdoor air temperature
+    unit: degC
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - air_temperature
+  - name: cloud_coverage
+    meaning: Prepared cloud coverage, usually 0 to 8
+    unit: okta
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - cloud_coverage
+  - name: dew_temperature
+    meaning: Prepared dew-point temperature
+    unit: degC
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - dew_temperature
+  - name: precip_depth_1_hr
+    meaning: Prepared one-hour precipitation depth
+    unit: mm
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - precip_depth_1_hr
+  - name: sea_level_pressure
+    meaning: Prepared sea-level air pressure
+    unit: hPa
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - sea_level_pressure
+  - name: wind_direction
+    meaning: Prepared circular wind bearing
+    unit: degree
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - wind_direction
+  - name: wind_speed
+    meaning: Prepared wind speed
+    unit: m/s
+    construction: Supplied prepared column, unchanged
+    source_fields:
+    - wind_speed
+  - name: hour_sin
+    meaning: sin(2*pi*hour/24)
+    unit: dimensionless
+    construction: sin(2*pi*hour/24)
+    source_fields:
+    - timestamp
+  - name: hour_cos
+    meaning: cos(2*pi*hour/24)
+    unit: dimensionless
+    construction: cos(2*pi*hour/24)
+    source_fields:
+    - timestamp
+  - name: dayofweek
+    meaning: timestamp.dayofweek, Monday=0 to Sunday=6
+    unit: category
+    construction: timestamp.dayofweek, Monday=0 to Sunday=6
+    source_fields:
+    - timestamp
+  - name: doy_sin
+    meaning: sin(2*pi*dayofyear/365.25), with dayofyear starting at 1
+    unit: dimensionless
+    construction: sin(2*pi*dayofyear/365.25), with dayofyear starting at 1
+    source_fields:
+    - timestamp
+  - name: doy_cos
+    meaning: cos(2*pi*dayofyear/365.25), with dayofyear starting at 1
+    unit: dimensionless
+    construction: cos(2*pi*dayofyear/365.25), with dayofyear starting at 1
+    source_fields:
+    - timestamp
+  - name: is_weekend
+    meaning: timestamp.dayofweek >= 5
+    unit: boolean
+    construction: timestamp.dayofweek >= 5
+    source_fields:
+    - timestamp
+  - name: is_na_holiday
+    meaning: timestamp.date in the union of holidays.US and holidays.Canada calendars
+    unit: boolean
+    construction: timestamp.date in the union of holidays.US and holidays.Canada calendars
+    source_fields:
+    - timestamp
+    - fixed calendar definitions
+  - name: is_eu_holiday
+    meaning: timestamp.date in the union of holidays.UnitedKingdom and holidays.Ireland
+      calendars
+    unit: boolean
+    construction: timestamp.date in the union of holidays.UnitedKingdom and holidays.Ireland
+      calendars
+    source_fields:
+    - timestamp
+    - fixed calendar definitions
+  - name: is_holiday_any
+    meaning: is_na_holiday == 1 or is_eu_holiday == 1; same date-based union for every
+      site
+    unit: boolean
+    construction: is_na_holiday == 1 or is_eu_holiday == 1; same date-based union
+      for every site
+    source_fields:
+    - timestamp
+    - fixed calendar definitions
+  - name: is_business_hours
+    meaning: not weekend AND not is_holiday_any AND 8 <= hour <= 18; both hour endpoints
+      included
+    unit: boolean
+    construction: not weekend AND not is_holiday_any AND 8 <= hour <= 18; both hour
+      endpoints included
+    source_fields:
+    - timestamp
+    - fixed calendar definitions
+  - name: CDH_18C
+    meaning: max(0, air_temperature - 18); a per-hour-row temperature deviation, not
+      a rolling integral
+    unit: degC
+    construction: max(0, air_temperature - 18); a per-hour-row temperature deviation,
+      not a rolling integral
+    source_fields:
+    - air_temperature
+  - name: HDH_18C
+    meaning: max(0, 18 - air_temperature); a per-hour-row temperature deviation, not
+      a rolling integral
+    unit: degC
+    construction: max(0, 18 - air_temperature); a per-hour-row temperature deviation,
+      not a rolling integral
+    source_fields:
+    - air_temperature
+  - name: is_hot_24C
+    meaning: air_temperature > 24 (strict inequality)
+    unit: boolean
+    construction: air_temperature > 24 (strict inequality)
+    source_fields:
+    - air_temperature
+  - name: is_cold_10C
+    meaning: air_temperature < 10 (strict inequality)
+    unit: boolean
+    construction: air_temperature < 10 (strict inequality)
+    source_fields:
+    - air_temperature
+  - name: dewpoint_depression
+    meaning: air_temperature - dew_temperature
+    unit: degC
+    construction: air_temperature - dew_temperature
+    source_fields:
+    - air_temperature
+    - dew_temperature
+  - name: log_sqft
+    meaning: log1p(square_feet)
+    unit: dimensionless
+    construction: log1p(square_feet)
+    source_fields:
+    - square_feet
+  - name: year_built_clipped
+    meaning: year_built when 1900 <= year_built <= 2018; otherwise missing. The historical
+      operation masks invalid years, rather than clipping them to an endpoint
+    unit: year
+    construction: year_built when 1900 <= year_built <= 2018; otherwise missing. The
+      historical operation masks invalid years, rather than clipping them to an endpoint
+    source_fields:
+    - year_built
+  information_contract:
+    schema_version: aprompt.information_contract.v1
+    permitted_inputs:
+    - meter
+    - primary_use
+    - square_feet
+    - year_built
+    - floor_count
+    - air_temperature
+    - cloud_coverage
+    - dew_temperature
+    - precip_depth_1_hr
+    - sea_level_pressure
+    - wind_direction
+    - wind_speed
+    - day
+    - hour
+    - weekday
+    - IsHoliday
+    - timestamp
+    - site_id
+    - is_day_off_or_holiday
+    - year_built_cat
+    - meter_reading
+    fields:
+      meter:
+        meaning: 'Meter type: 0 electricity, 1 chilled water, 2 steam, 3 hot water'
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      primary_use:
+        meaning: Supplied building activity category
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      square_feet:
+        meaning: Gross building floor area; may be missing
+        unit: square_foot
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      year_built:
+        meaning: Supplied construction/opening year; may be missing
+        unit: year
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      floor_count:
+        meaning: Supplied number of floors; may be missing
+        unit: count
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      air_temperature:
+        meaning: Prepared outdoor air temperature
+        unit: degC
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      cloud_coverage:
+        meaning: Prepared cloud coverage, usually 0 to 8
+        unit: okta
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      dew_temperature:
+        meaning: Prepared dew-point temperature
+        unit: degC
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      precip_depth_1_hr:
+        meaning: Prepared one-hour precipitation depth
+        unit: mm
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      sea_level_pressure:
+        meaning: Prepared sea-level air pressure
+        unit: hPa
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      wind_direction:
+        meaning: Prepared circular wind bearing
+        unit: degree
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      wind_speed:
+        meaning: Prepared wind speed
+        unit: m/s
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      day:
+        meaning: Calendar day of month, 1 to 31
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      hour:
+        meaning: Hour of day, 0 to 23
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      weekday:
+        meaning: Weekday, Monday=0 to Sunday=6
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      IsHoliday:
+        meaning: 'Alias of is_holiday_any: union of US, Canada, UK and Ireland holiday
+          flags, not a site-specific holiday flag'
+        unit: boolean
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      timestamp:
+        meaning: Supplied site-local hourly timestamp
+        unit: timestamp
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      site_id:
+        meaning: Shared weather-site grouping key; do not emit as a feature
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      is_day_off_or_holiday:
+        meaning: weekday >= 5 or IsHoliday == 1
+        unit: boolean
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      year_built_cat:
+        meaning: Categorical copy of supplied year_built; no observed category labels
+          are supplied here
+        unit: category
+        allowed_availability:
+        - same_row
+        - provided_context
+        - chronological_history
+      meter_reading:
+        meaning: Training-only fitting target; absent from transform data
+        unit: log1p(kWh)
+        allowed_availability:
+        - training_fit_only
+    target:
+      name: meter_reading
+      unit: log1p(kWh)
+      fit_only: true
+    context_policy: The supplied preprocessed weather series and known calendar context
+      may be provided independently of scoring rows. Fitted target state uses only
+      the current training partition. Transform data never contain the target.
+    provided_context_interface:
+      calendar:
+        kind: calendar
+        cache_path:
+        - provided_context
+        - calendar
+        format: dataframe
+        columns:
+        - timestamp
+        - IsHoliday
+      weather:
+        kind: weather
+        cache_path:
+        - provided_context
+        - weather
+        format: dataframe
+        columns:
+        - site_id
+        - timestamp
+        - air_temperature
+        - cloud_coverage
+        - dew_temperature
+        - precip_depth_1_hr
+        - sea_level_pressure
+        - wind_direction
+        - wind_speed
+  context_interface_version: ashrae.supplied_context.v1
+  provided_context_interface: 'The caller supplies the same fixed target-free context
+    opportunity to every compared recipe:
+
+    - cache["provided_context"]["calendar"] is an independent DataFrame with timestamp
+    and IsHoliday, covering supplied dates under the exact four-country union convention.
+    Calendar timestamp represents the local calendar date. Conflicting date flags
+    remain conflicting/unknown; missing facts are not nonholidays.
+
+    - cache["provided_context"]["weather"] is an independent DataFrame with site_id,
+    timestamp, air_temperature, cloud_coverage, dew_temperature, precip_depth_1_hr,
+    sea_level_pressure, wind_direction and wind_speed. It consolidates the supplied
+    prepared site/hour observations, retaining missing values without further interpolation.
+    No labels, building IDs, learner predictions or scores are included.
+
+    These tables are prepared once from the admitted supplied exogenous view, independently
+    of learner fit/score query selection. They may span chronological splits under
+    the accepted supplied-weather/calendar policy. Their existence does not permit
+    using future targets or fitting supervised state on held-out rows.
+
+    Read caller-owned context without mutation. Keep private fitted state in each
+    expert''s own namespace and use separate inner/outer caches. Use the fixed context
+    to interpret query rows; do not reconstruct it from transform batches. A genuine
+    missing or conflicting source fact remains unknown.
+
+    For caller-provided context, declare a machine binding with kind=calendar or weather,
+    format=dataframe, columns listing the admitted source fields, and cache_path as
+    a list of literal dictionary keys. The common paths are ["provided_context", "calendar"]
+    and ["provided_context", "weather"]. A declaration at a common path must preserve
+    that supplied table''s complete schema, even when the feature reads only some
+    of its columns; a narrower table needs a distinct explicit path. A dotted namespace
+    is one literal key, not a path to split. If a different binding is needed, make
+    its exact path and table schema explicit for the caller adapter.
+
+    '
+  task_specific_phase3_policy: The caller independently supplies the declared fixed
+    calendar/weather tables. Retain their binding paths, table schemas and missing/conflicting-fact
+    semantics. A statistical correction may revise declared feature code but must
+    not add label/score feedback or query-dependent context.
