@@ -70,8 +70,23 @@ def candidate(path, variant, draw):
             "declared_observables": plan.get("required_observables", []),
         })
     calls = path / "calls.jsonl"
-    result["parsed_role_counts"] = dict(Counter(json.loads(line).get("role")
-        for line in calls.read_text(encoding="utf-8").splitlines() if line)) if calls.exists() else {}
+    call_rows = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines() if line] if calls.exists() else []
+    result["parsed_role_counts"] = dict(Counter(row.get("role") for row in call_rows))
+    expert_topics = [row for row in call_rows if row.get("role") == "expert"]
+    judges = [row for row in call_rows if row.get("role") == "judge"]
+    result["topic_coordination"] = {
+        "expert_topic_calls": len(expert_topics), "judge_calls": len(judges),
+        "final_judge_no_overlap": judges[-1].get("parsed", {}).get("no_overlap") if judges else None,
+        "topic_trajectory": [{"expert_id": row.get("expert_id"), "round": row.get("round_id"),
+            "template": row.get("template_key"), "aspect": row.get("parsed", {}).get("aspect")}
+            for row in expert_topics],
+        "overlap_trajectory": [{"round": row.get("round_id"),
+            "no_overlap": row.get("parsed", {}).get("no_overlap"),
+            "clusters": [{"relationship": cluster.get("cluster_name"),
+                          "members": [member.get("expert_id") for member in cluster.get("members", [])]}
+                         for cluster in row.get("parsed", {}).get("clusters", [])]}
+            for row in judges],
+        "interpretation": "These are the ordinary judge's recorded overlap decisions, not proof of useful diversity."}
     if (path / "admitted_cases.json").exists():
         cases = json.loads((path / "admitted_cases.json").read_text(encoding="utf-8"))
         result["case_contract"] = {
@@ -152,6 +167,7 @@ def audit(study):
                 "interpretation": "Read declared_observables and choice_and_support with the eventual runtime checks. No semantic or cache validity is certified by prose alone."}},
         "completed_definitions": len(completed), "planned_definitions": 12,
         "unique_provider_response_ids": len(response_ids),
+        "response_id_scope": "Retained generation transport receipts, deduplicated across replay copies; use the shared API ledger for all accounted calls and uncertain failures.",
         "candidates": candidates, "technical_attempt_lineage": attempts,
         "source_records": [record(study / "GENERATION_FREEZE.json"), record(Path(__file__))]}
 

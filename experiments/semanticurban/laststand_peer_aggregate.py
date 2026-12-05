@@ -10,6 +10,7 @@ from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
+import pickle
 import statistics
 
 
@@ -71,6 +72,14 @@ def _work(output, maximum_attempt=None):
         item = {"attempt": attempt, "request_saved": request.exists(),
                 "response_saved": (folder / "response.json").exists(),
                 "receipt": pin(receipt) if receipt.exists() else None}
+        response_path = folder / "response.json"
+        if response_path.exists():
+            response = read(response_path)
+            nodes = response.get("output", [])
+            call_types = Counter(n.get("type") for n in nodes if isinstance(n, dict)
+                                 and str(n.get("type", "")).endswith("_call")) if isinstance(nodes, list) else Counter()
+            item.update(response_usage=response.get("usage", {}), tool_calls_by_type=dict(call_types),
+                        response_sha256=digest(response_path))
         if receipt.exists():
             value = read(receipt)
             item.update(accounted_usd=value.get("accounted_usd"),
@@ -100,6 +109,8 @@ def _work(output, maximum_attempt=None):
             "api_responses_saved": sum(p["response_saved"] for p in provider),
             "api_accounted_usd": sum(p.get("accounted_usd") or 0 for p in provider),
             "api_seconds": sum(p.get("seconds") or 0 for p in provider),
+            "api_tool_calls_by_type": dict(sum((Counter(p.get("tool_calls_by_type", {})) for p in provider), Counter())),
+            "direct_peer_api_tool_cost_usd": (0.0 if not any(p.get("tool_calls_by_type") for p in provider) else None),
             "api_receipts": provider,
             "cost_scope": "Saved successful/rejected responses and durable completed fits. Unsettled requests and incomplete work remain explicit; infrastructure predecessor is separate."}
 
@@ -166,6 +177,32 @@ def _endpoint_work(index, index_path):
             "policy": "Primary155 and shared baseline confirmations reused; only newly completed private endpoint fits counted here."}
 
 
+def native_reset_trace(output):
+    """Observe the native wall-clock field in trusted, hash-pinned saved states."""
+    paths = sorted((Path(output) / "search/checkpoints").glob("*.pkl"))
+    if not paths:
+        return {"checkpoints_read": 0, "events": [], "method": "saved checkpoints only"}
+    # Register the unchanged native classes so their locally generated states
+    # can be unpickled. This does not call the search, sampler or learner.
+    from experiments.semanticurban.laststand_peer import native_core
+    native_core()
+    clocks = {}
+    for path in paths:
+        payload = path.read_bytes()
+        if sha256(payload).hexdigest() != path.stem:
+            raise ValueError("Content-addressed native checkpoint changed.")
+        state = pickle.loads(payload)  # Trusted study-owned local artifacts only.
+        clock = float(state["database"]._last_reset_time)
+        observed = {"native_reset_epoch_seconds": clock,
+                    "completed_attempts": len(state["attempts"]),
+                    "next_attempt": state["next_attempt"], "checkpoint": pin(path)}
+        if clock not in clocks or observed["completed_attempts"] < clocks[clock]["completed_attempts"]:
+            clocks[clock] = observed
+    ordered = [clocks[t] for t in sorted(clocks)]
+    return {"checkpoints_read": len(paths), "initial_clock": ordered[0], "events": ordered[1:],
+            "method": "Read persisted native _last_reset_time; no algorithm instrumentation or changed wall-reset policy."}
+
+
 def aggregate_search(contract_path, *, endpoint_index=None):
     contract_path = Path(contract_path).resolve(strict=True)
     contract = read(contract_path)
@@ -221,7 +258,8 @@ def aggregate_search(contract_path, *, endpoint_index=None):
                           "fit": bootstrap.get("fit"), "score": bootstrap.get("score_receipt")},
             "output_allowance": {"base": 11, "new_max": contract["max_new_columns"], "total_max": 11 + contract["max_new_columns"]},
             "budgets": budgets, "all_saved_work": _work(output),
-            "endpoint_work": _endpoint_work(endpoints, endpoint_index) if endpoints else None}
+            "endpoint_work": _endpoint_work(endpoints, endpoint_index) if endpoints else None,
+            "native_wall_reset_trace": native_reset_trace(output)}
 
 
 def collect(contracts, *, endpoint_root=None):

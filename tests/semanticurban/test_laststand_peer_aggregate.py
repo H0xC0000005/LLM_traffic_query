@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
+import pickle
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -109,6 +111,31 @@ class SavedPeerCollection(unittest.TestCase):
             sources["a"].write_text("changed", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "changed"):
                 collection.aggregate_search(c)
+
+    def test_tool_calls_are_audited_without_assuming_unexpected_tools_free(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c, output, _, _, _ = fixture(Path(tmp))
+            first = collection.aggregate_search(c)
+            self.assertEqual(first["all_saved_work"]["direct_peer_api_tool_cost_usd"], 0)
+            write(output / "provider/attempt-0001/response.json", {"output": [{"type": "web_search_call"}],
+                                                                  "usage": {"input_tokens": 10}})
+            changed = collection.aggregate_search(c)
+            self.assertEqual(changed["all_saved_work"]["api_tool_calls_by_type"]["web_search_call"], 1)
+            self.assertIsNone(changed["all_saved_work"]["direct_peer_api_tool_cost_usd"])
+
+    def test_native_reset_events_read_from_saved_states_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c, output, _, _, _ = fixture(Path(tmp))
+            target = output / "search/checkpoints"
+            target.mkdir()
+            for clock, attempts in ((100, 0), (100, 2), (20000, 3), (20000, 4)):
+                payload = pickle.dumps({"database": SimpleNamespace(_last_reset_time=clock),
+                                        "attempts": [None] * attempts, "next_attempt": attempts + 1})
+                (target / (sha256(payload).hexdigest() + ".pkl")).write_bytes(payload)
+            trace = collection.aggregate_search(c)["native_wall_reset_trace"]
+            self.assertEqual(trace["checkpoints_read"], 4)
+            self.assertEqual(len(trace["events"]), 1)
+            self.assertEqual(trace["events"][0]["completed_attempts"], 3)
 
     def test_seed155_reused_and_confirmation_means_from_saved_receipts(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -310,6 +310,7 @@ def run_native_search(output, *, examples, labels, historical_cases, provider,
                 "execution_adapter_sources": {
                     str(p.relative_to(REPO)).replace("\\", "/"): file_sha256(p)
                     for p in (Path(__file__).with_name("laststand_peer_worker.py"),
+                              Path(__file__).with_name("laststand_peer_lock.py"),
                               Path(__file__).with_name("llmfe_adapter.py"),
                               Path(__file__).with_name("llmfe_providers.py"),
                               REPO / "tests/auto_prompting/aprompt/llm.py",
@@ -589,7 +590,9 @@ def run_from_contract(contract):
         request = {"common_plan": str(common_plan_path), "common_plan_sha256": file_sha256(common_plan_path),
                    "source": str(source), "source_sha256": context["source_sha256"],
                    "output_root": str(directory / "common"), "max_new_columns": context["max_new_columns"],
-                   "learner_seed": learner_seed, "function_name": "modify_features"}
+                   "learner_seed": learner_seed, "function_name": "modify_features",
+                   "preparation_writer_lock": bool(contract.get("preparation_writer_lock", False)),
+                   "preparation_lock_timeout_seconds": float(contract.get("prepare_wall_seconds", 18*3600))}
         limits = {"prepare": float(contract.get("prepare_wall_seconds", 18*3600)),
                   "fit": float(contract.get("fit_wall_seconds", 4*3600)),
                   "score": float(contract.get("score_wall_seconds", 4*3600)), "collect": 600.0}
@@ -629,6 +632,7 @@ def run_from_contract(contract):
                                provenance={"common_plan": str(common_plan_path), "common_plan_sha256": file_sha256(common_plan_path),
                                            "manifest": common_plan["manifest"], "fit_points": common_plan["fit_points"],
                                            "score_points": common_plan["score_points"], "learner_seed": learner_seed,
+                                           "preparation_writer_lock": bool(contract.get("preparation_writer_lock", False)),
                                            "historical_case_bank": str(prior_path), "historical_case_bank_sha256": file_sha256(prior_path),
                                            "example_provenance_sha256": file_sha256(output / "training_examples_provenance.json")},
                                search_seed=int(contract.get("search_seed", 155)),

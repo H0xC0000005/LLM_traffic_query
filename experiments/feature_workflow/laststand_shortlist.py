@@ -118,13 +118,37 @@ def check_candidate(entry, files):
     return statistics
 
 
+def check_lineage(study, entry):
+    """Do not let a correctly qualified program be labelled as another recipe/draw."""
+    frozen = read(Path(study) / "GENERATION_FREEZE.json")
+    jobs = [job for job in frozen["schedule"]
+            if job["variant"] == entry["variant"] and job["draw"] == entry["draw"]]
+    if len(jobs) != 1:
+        raise ValueError("Candidate recipe/draw is not one frozen generation identity")
+    completed = [row for row in read(Path(study) / "GENERATION_BATCH_STATUS.json")["completed"]
+                 if row["job_id"] == jobs[0]["job_id"]]
+    if len(completed) != 1:
+        raise ValueError("Candidate generation identity has not closed uniquely")
+    expected = pin(Path(completed[0]["output_dir"]) / "FORMATION_MANIFEST.json")
+    manifest_path = Path(entry["correction"]).parent / "CORRECTION_MANIFEST.json"
+    correction = read(manifest_path)
+    if (correction.get("phase12_manifest") != expected
+            or correction.get("opportunities") != 1
+            or correction.get("current_task_outcomes_admitted") is not False):
+        raise ValueError("Correction lineage or information contract differs from the frozen identity")
+    formation = read(expected["path"])
+    if formation.get("variant") != entry["variant"]:
+        raise ValueError("The declared recipe differs from its original formation manifest")
+    return pin(manifest_path)
+
+
 def freeze_bank(study, spec_path, manifest_path, draw, output):
     study, output = Path(study), Path(output)
     if not formation_barrier(read(study / "GENERATION_FREEZE.json"), read(study / "GENERATION_BATCH_STATUS.json")):
         raise RuntimeError("All twelve formation identities must close before prospective banks are frozen")
     spec, manifest = read(spec_path), read(manifest_path)
     entries = [row for row in manifest["candidates"] if row["draw"] == draw]
-    if len(entries) != 4 or len({row["variant"] for row in entries}) != 4:
+    if len(entries) != 4 or {row["variant"] for row in entries} != {"ordinary", "contrast", "semantic_cases", "outcome_cases"}:
         raise ValueError("Each prospective bank must contain its four frozen recipe identities")
     entries = sorted(entries, key=lambda row: row["candidate_id"])
     if len({row["candidate_id"] for row in entries}) != 4:
@@ -135,6 +159,7 @@ def freeze_bank(study, spec_path, manifest_path, draw, output):
         if entry.get("status") != "corrected_qualified":
             raise ValueError("A bank design must complete its one correction and runtime qualification")
         files = {name: pin(entry[name]) for name in ("source", "mapping", "statistics", "qualification", "correction", "statistics_receipt")}
+        files["correction_manifest"] = check_lineage(study, entry)
         for name, expected in entry.get("expected_sha256", {}).items():
             if files[name]["sha256"] != expected:
                 raise ValueError("A corrected candidate artifact changed before the bank freeze")

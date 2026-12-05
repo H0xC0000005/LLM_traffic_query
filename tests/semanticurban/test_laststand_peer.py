@@ -292,7 +292,7 @@ class NativePeer(unittest.TestCase):
                            "common_plan_sha256": common.file_sha256(root / "controls/plan.json"),
                            "source": str(source), "source_sha256": common.file_sha256(source),
                            "output_root": str(root / "candidate"), "max_new_columns": 32,
-                           "learner_seed": 155, "function_name": "modify_features"}
+                           "learner_seed": 155, "function_name": "modify_features", "preparation_writer_lock": True}
                 result = evaluate(request)
                 self.assertEqual(result["status"], "passed")
                 self.assertEqual(result["new_columns"], 1)
@@ -301,6 +301,9 @@ class NativePeer(unittest.TestCase):
                 self.assertEqual(result["learner_settings"]["n_estimators"], 32)
                 self.assertEqual(result["learner_settings"]["max_features"], "sqrt")
                 self.assertEqual(result["completed_new_fits"], 1)
+                prepare = json.loads((root / "candidate/stages/prepare.json").read_text())
+                self.assertGreaterEqual(prepare["preparation_lock"]["held_seconds"], 0)
+                self.assertIn("released_utc", prepare["preparation_lock"])
                 repeated = evaluate(request)
                 self.assertEqual(repeated["new_fits_this_execution"], 0)
                 self.assertEqual(repeated["completed_new_fits"], 1)

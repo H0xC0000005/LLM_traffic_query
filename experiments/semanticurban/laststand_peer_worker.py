@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 from time import perf_counter
@@ -9,6 +10,7 @@ from time import perf_counter
 from experiments.semanticurban import laststand_eval as common
 from experiments.semanticurban.feature_cache import file_sha256
 from experiments.semanticurban.laststand_peer import atomic_json, reuse_common_base
+from experiments.semanticurban.laststand_peer_lock import feature_preparation_lock, PreparationLockStopped
 
 
 def definition(request):
@@ -57,10 +59,18 @@ def stage(request, name):
         return {**saved, "stage_reused_this_execution": True}
     details = {}
     if name == "prepare":
-        fit_pages = common.prepare_arm(plan, arm, "fit")
-        score_pages = common.prepare_arm(plan, arm, "score")
+        manager = (feature_preparation_lock(plan["cache_root"], arm["feature_id"],
+                                           stop_file=plan.get("stop_file"),
+                                           timeout_seconds=float(request.get("preparation_lock_timeout_seconds", 18 * 3600)))
+                   if request.get("preparation_writer_lock") else nullcontext(None))
+        try:
+            with manager as lock_receipt:
+                fit_pages = common.prepare_arm(plan, arm, "fit")
+                score_pages = common.prepare_arm(plan, arm, "score")
+        except PreparationLockStopped as error:
+            raise common.GracefulStop(str(error)) from error
         details = {"fit_pages": len(fit_pages), "score_pages": len(score_pages),
-                   "qualification": qualification}
+                   "qualification": qualification, "preparation_lock": lock_receipt}
     elif name == "fit":
         if not (stage_root / "prepare.json").exists():
             raise ValueError("Complete candidate materialization before fitting.")

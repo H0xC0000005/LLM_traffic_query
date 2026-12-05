@@ -3,10 +3,33 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from experiments.feature_workflow.laststand_shortlist import feature_statistics, parse_ranking, check_candidate, pin
+from experiments.feature_workflow.laststand_shortlist import feature_statistics, parse_ranking, check_candidate, check_lineage, pin
 
 
 class ShortlistTests(unittest.TestCase):
+    def test_corrected_program_cannot_be_mislabelled_as_another_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            formed, corrected = root / "formed", root / "corrected"
+            formed.mkdir()
+            corrected.mkdir()
+            def put(path, value):
+                path.write_text(json.dumps(value), encoding="utf-8")
+            put(root / "GENERATION_FREEZE.json", {"schedule": [
+                {"variant": "ordinary", "draw": 1, "job_id": "ordinary-1"},
+                {"variant": "contrast", "draw": 1, "job_id": "contrast-1"}]})
+            put(root / "GENERATION_BATCH_STATUS.json", {"completed": [
+                {"job_id": "ordinary-1", "output_dir": str(formed)},
+                {"job_id": "contrast-1", "output_dir": str(root / "different_generation")}]})
+            put(formed / "FORMATION_MANIFEST.json", {"variant": "ordinary"})
+            put(corrected / "CORRECTION_MANIFEST.json", {"phase12_manifest": pin(formed / "FORMATION_MANIFEST.json"),
+                "opportunities": 1, "current_task_outcomes_admitted": False})
+            entry = {"variant": "ordinary", "draw": 1, "correction": str(corrected / "COMPLETION.json")}
+            self.assertTrue(check_lineage(root, entry)["sha256"])
+            entry["variant"] = "contrast"
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                check_lineage(root, entry)
+
     def test_statistics_of_an_earlier_program_cannot_qualify_corrected_code(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
