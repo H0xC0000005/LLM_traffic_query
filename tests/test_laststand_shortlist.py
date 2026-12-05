@@ -3,10 +3,25 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from experiments.feature_workflow.laststand_shortlist import feature_statistics, parse_ranking, check_candidate, check_lineage, pin
+from experiments.feature_workflow.laststand_shortlist import feature_statistics, parse_ranking, check_candidate, check_lineage, check_source_review, pin
 
 
 class ShortlistTests(unittest.TestCase):
+    def test_pending_meaning_review_cannot_enter_a_bank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "SOURCE_REVIEW.json"
+            files = {"source": {"path": "corrected.py", "sha256": "source"},
+                     "mapping": {"path": "mapping.yaml", "sha256": "mapping"}}
+            review = {"after_source": files["source"], "after_mapping": files["mapping"],
+                      "review_flags": [], "broad_meaning_review": "manual_review_required"}
+            path.write_text(json.dumps(review), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                check_source_review(pin(path), files)
+            review.update(broad_meaning_review="approved_same_broad_meaning", reviewed=True,
+                          review_evidence={"source_boundary": "passed", "meaning": "same observation-derived quantity"})
+            path.write_text(json.dumps(review), encoding="utf-8")
+            self.assertEqual(check_source_review(pin(path), files), pin(path))
+
     def test_corrected_program_cannot_be_mislabelled_as_another_generation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

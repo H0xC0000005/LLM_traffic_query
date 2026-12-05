@@ -142,6 +142,27 @@ def check_lineage(study, entry):
     return pin(manifest_path)
 
 
+def check_source_review(record, files):
+    actual = pin(record["path"])
+    if actual != record:
+        raise ValueError("The corrected source review changed")
+    review = read(record["path"])
+    if (review.get("after_source") != files["source"] or review.get("after_mapping") != files["mapping"]
+            or review.get("review_flags")):
+        raise ValueError("The source review does not approve these corrected artifacts")
+    meaning = review.get("broad_meaning_review")
+    if meaning == "unchanged_by_exact_proof":
+        if not all(review.get(key) is True for key in (
+                "source_byte_identical", "mapping_byte_identical", "unanimous_exact_no_change_proof")):
+            raise ValueError("Unchanged-source review lacks its exact-byte proof")
+    elif meaning == "approved_same_broad_meaning":
+        if review.get("reviewed") is not True or not review.get("review_evidence"):
+            raise ValueError("Changed source lacks the completed manual meaning review")
+    else:
+        raise ValueError("Pending or outside-contract source review cannot enter a bank")
+    return actual
+
+
 def freeze_bank(study, spec_path, manifest_path, draw, output):
     study, output = Path(study), Path(output)
     if not formation_barrier(read(study / "GENERATION_FREEZE.json"), read(study / "GENERATION_BATCH_STATUS.json")):
@@ -160,6 +181,7 @@ def freeze_bank(study, spec_path, manifest_path, draw, output):
             raise ValueError("A bank design must complete its one correction and runtime qualification")
         files = {name: pin(entry[name]) for name in ("source", "mapping", "statistics", "qualification", "correction", "statistics_receipt")}
         files["correction_manifest"] = check_lineage(study, entry)
+        files["source_review"] = check_source_review(entry["source_review"], files)
         for name, expected in entry.get("expected_sha256", {}).items():
             if files[name]["sha256"] != expected:
                 raise ValueError("A corrected candidate artifact changed before the bank freeze")
@@ -172,7 +194,7 @@ def freeze_bank(study, spec_path, manifest_path, draw, output):
     task = yaml.safe_load(Path(manifest["task_variables"]).read_text(encoding="utf-8-sig"))
     # Use the original common template only; do not forward case-augmented recipe prompts.
     variables = task["variables"]
-    common = {name: variables[name] for name in ("task_name", "scenario_prior", "scenario_instance")}
+    common = {name: variables[name] for name in ("task_name", "general_prior", "scenario_prior", "scenario_instance")}
     payload = {"task": common, "baseline_meanings": yaml.safe_load(
         Path(manifest["baseline_description"]).read_text(encoding="utf-8-sig")), "candidates": admitted}
     uniform = random.Random(spec["uniform_seeds"][draw - 1]).sample(sorted(row["candidate_id"] for row in private), 2)

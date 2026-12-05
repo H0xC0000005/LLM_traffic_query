@@ -2,11 +2,37 @@ from copy import deepcopy
 import unittest
 from pathlib import Path
 import tempfile
+import json
+from hashlib import sha256
 
 from experiments.feature_workflow.laststand_collect import confusion_values, formation_barrier, verify_score, utility_release, generation_summary
 
 
 class CollectionTests(unittest.TestCase):
+    def test_release_binds_each_policy_to_its_exact_bank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def write(name, value):
+                path = root / name
+                path.write_text(json.dumps(value), encoding="utf-8")
+                return {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
+            policies = []
+            for draw in (1, 2, 3):
+                ids = [f"draw{draw}_{i}" for i in range(4)]
+                bank = write(f"bank{draw}.json", {"draw": draw, "candidates": [{"candidate_id": i} for i in ids]})
+                policy = write(f"policy{draw}.json", {"bank": bank, "ranked_candidates": ids,
+                    "judge_shortlist": ids[:2], "uniform_shortlist": ids[2:], "utility_read": False})
+                policies.append({"draw": draw, "bank": bank, "policy": policy})
+            release = {"schema": "laststand.utility-release.v1", "prior_candidate_utility_read": False, "policies": policies}
+            write("UTILITY_RELEASE.json", release)
+            self.assertTrue(utility_release(root))
+            # A newly pinned bank with the same IDs must not silently replace the judged bank.
+            old = json.loads(Path(policies[0]["bank"]["path"]).read_text())
+            policies[0]["bank"] = write("changed_bank.json", old | {"changed_source": True})
+            write("UTILITY_RELEASE.json", release)
+            with self.assertRaises(ValueError):
+                utility_release(root)
+
     def test_generation_unit_is_three_designs_and_missing_draw_cannot_pass(self):
         identities = [{"variant": "synthetic", "draw": draw, "arm": str(draw)} for draw in (1, 2, 3)]
         rows = [{"arm": str(draw), "seed": seed, "miou_percent": mean + offset}

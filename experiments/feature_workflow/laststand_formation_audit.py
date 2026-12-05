@@ -145,7 +145,7 @@ def audit(study):
                          "transport_failures": failures, "replayed_responses": replays})
     completed = [c for c in candidates if c["status"] == "phase12_complete"]
     return {"schema_version": "laststand.formation-hypothesis-audit.v1",
-        "scope": "No learner utility, target labels or predictions read; descriptive plan/code lineage only.",
+        "scope": "No new-candidate learner utility, target labels or predictions read; descriptive plan/code lineage and the explicitly frozen historical case context only.",
         "key_conclusion": ("All twelve complete definitions are available for examining actual decisions."
                            if len(completed) == 12 else
                            f"Formation is incomplete: {len(completed)} of twelve definitions are complete."),

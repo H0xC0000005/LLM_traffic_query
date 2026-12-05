@@ -36,6 +36,7 @@ def utility_release(study):
     policies = release.get("policies", [])
     if len(policies) != 3 or {row.get("draw") for row in policies} != {1, 2, 3}:
         return False
+    all_candidates = set()
     for row in policies:
         for key in ("bank", "policy"):
             record = row[key]
@@ -44,12 +45,15 @@ def utility_release(study):
         bank, policy = read(row["bank"]["path"]), read(row["policy"]["path"])
         ids = {candidate["candidate_id"] for candidate in bank["candidates"]}
         if (bank["draw"] != row["draw"] or len(ids) != 4
+                or policy.get("bank") != row["bank"]
+                or all_candidates.intersection(ids)
                 or set(policy["ranked_candidates"]) != ids
                 or policy["judge_shortlist"] != policy["ranked_candidates"][:2]
                 or len(set(policy["uniform_shortlist"])) != 2
                 or not set(policy["uniform_shortlist"]).issubset(ids)
                 or policy.get("utility_read") is not False):
             raise ValueError("Released shortlist is inconsistent with its frozen candidate bank")
+        all_candidates.update(ids)
     return True
 
 
