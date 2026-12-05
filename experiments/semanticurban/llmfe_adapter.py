@@ -40,12 +40,15 @@ def array_hash(value):
     return sha256(str((value.shape, value.dtype.str)).encode()+value.tobytes()).hexdigest()
 
 
-def resource_guard(worker_allowance_bytes):
+def resource_guard(worker_allowance_bytes, *, startup_available_bytes=None):
     available = psutil.virtual_memory().available
-    required = worker_allowance_bytes+RESERVED_MEMORY_BYTES
+    required = worker_allowance_bytes+RESERVED_MEMORY_BYTES if startup_available_bytes is None else int(startup_available_bytes)
+    if required < RESERVED_MEMORY_BYTES:
+        raise ValueError("Explicit startup headroom must preserve the project desktop reserve.")
     return {"can_start":available >= required,"available_memory_bytes":available,
             "worker_allowance_bytes":worker_allowance_bytes,"reserved_memory_bytes":RESERVED_MEMORY_BYTES,
-            "required_memory_bytes":required,"device":"cpu"}
+            "required_memory_bytes":required,"device":"cpu",
+            "startup_policy":"worst_case_allowance_plus_reserve" if startup_available_bytes is None else "explicit_measured_headroom"}
 
 
 def package_dir(root):
@@ -187,7 +190,8 @@ def stop_tree(process):
     return killed
 
 
-def execute_worker(request, output, *, timeout_seconds, memory_limit_bytes, worker_command=None):
+def execute_worker(request, output, *, timeout_seconds, memory_limit_bytes, worker_command=None,
+                   startup_available_bytes=None):
     """Enforce the literal wall/RSS bounds outside the native in-process executor."""
     if timeout_seconds <= 0 or memory_limit_bytes <= 0:
         raise ValueError("Worker time and memory allowances must be positive.")
@@ -196,7 +200,7 @@ def execute_worker(request, output, *, timeout_seconds, memory_limit_bytes, work
     request_path = output / "request.json"
     response_path = output / "response.json"
     write_json(request_path, request)
-    headroom = resource_guard(memory_limit_bytes)
+    headroom = resource_guard(memory_limit_bytes, startup_available_bytes=startup_available_bytes)
     if not headroom["can_start"]:
         result = {"status":"resource_deferred","reason":"worker allowance plus project memory reserve is unavailable",
                   "resources":headroom,"request":str(request_path),"settings_changed":False}
