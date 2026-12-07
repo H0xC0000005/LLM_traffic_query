@@ -9,7 +9,7 @@ variables:
 jobs:
   - id: ashrae-paper-fold4-resume
     stage: ashrae.legacy-replication-recovery
-    script: '${repo}/temp_content/milestones/m3_archive_parity/resume_legacy_ashrae_fold4.py'
+    script: '${repo}/experiments/ashrae/archive/resume_legacy_ashrae_fold4.py'
     cwd: '${repo}'
     python: '${python_energy}'
     wall_timeout_seconds: 7200
@@ -23,7 +23,7 @@ jobs:
       --output-root: '${legacy_replication_results}'
       --run: true
     inputs:
-      - '${repo}/temp_content/milestones/m3_archive_parity/resume_legacy_ashrae_fold4.py'
+      - '${repo}/experiments/ashrae/archive/resume_legacy_ashrae_fold4.py'
       - '${legacy_failed_job}/status.json'
       - '${legacy_failed_job}/entry.json'
       - '${legacy_failed_job}/resolved.json'

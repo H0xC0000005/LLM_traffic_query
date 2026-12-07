@@ -1,0 +1,3 @@
+# Preserve source-snapshot bytes and their published provenance hashes.
+/archive/** -text
+/experiments/ashrae/archive/resume_legacy_ashrae_fold4.py -text
