@@ -12,6 +12,9 @@ The originals are preserved for reference as
 [`launch_ppo_eval_legacy.ps1`](archive/launch_ppo_eval_legacy.ps1), retaining their
 pre-refactor behavior and settings.
 
+For the optional improvement modules and their information boundaries, see the
+[improvement implementation guide](../docs/implementation/improvement_exploration.md).
+
 ## Start with a plan
 
 Run these commands from the repository root in PowerShell. The launcher Python
@@ -70,8 +73,9 @@ calendar/weather information across chronological partitions.
 extractor/mapping plus `--context-bindings` and `--context-artifact`. It installs
 independent context copies before each feature-fitting stage and checks that
 generated code preserves them. A binding's column list specifies named fields;
-the provider uses canonical column order. `--statistics-only` exports development
-feature summaries with no learner fit. Full-cohort fitting retains its separate
+the provider uses canonical column order. `--stage statistics` exports development
+feature summaries with no learner fit (`--statistics-only` remains a compatibility
+alias). `--stage fit` is the default training/evaluation stage. Full-cohort fitting retains its separate
 run approval and resource checks. See the active improvement plan and handoff
 under `temp_content/milestones/` for the released scope and measured evidence.
 
@@ -263,7 +267,7 @@ automatically launches another recipe, root generation, or an extra training arm
 & $launchPython -m launchers.run --config launchers/configs/ashrae_semantic_modules.yaml `
   --local launchers/configs/local.yaml --select ashrae-semantic-revision --jobs 1 `
   --var semantic_root_candidate=E:/path/to/frozen/common_root/candidate.json `
-  --var semantic_api_budget_file=E:/repos/LLM_traffic_query_branching/temp_content/milestones/semantic_modules_20261203/api_budget.json `
+  --var semantic_api_budget_file=E:/path/to/study/api_budget.json `
   --output-root launch_runs/semantic_modules --plan
 ```
 

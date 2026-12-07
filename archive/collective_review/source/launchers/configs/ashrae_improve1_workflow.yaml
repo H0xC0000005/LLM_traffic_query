@@ -1,0 +1,148 @@
+# Stage jobs are separate: resolve/select explicitly before any live batch.
+version: 1
+variables:
+  improve_model: gpt-6.1-sol
+  improve_reasoning_effort: high
+  improve_request_timeout_seconds: 600
+  improve_api_max_retries: 0
+  matched_topic_state: '__SET_MATCHED_A_TOPIC_PREFIX_JSON__'
+  workflow_variant: reference
+  phase12_templates:
+    reference: '${repo}/tests/auto_prompting/templates/template_phase2_dedup.yaml'
+    contract: '${repo}/tests/auto_prompting/templates/template_phase2_improve1.yaml'
+    b-fixed: '${repo}/tests/auto_prompting/templates/template_phase2_improve1.yaml'
+    b-full: '${repo}/tests/auto_prompting/templates/template_phase2_improve1.yaml'
+  validate_contract:
+    reference: false
+    contract: true
+    b-fixed: true
+    b-full: true
+  phase12_run_dir: '__SET_FROZEN_IMPROVE1_PHASE12_RUN_DIR__'
+  expert_stats_csv: '__SET_IMPROVE1_EXPERT_STATS_CSV__'
+  baseline_stats_csv: '__SET_IMPROVE1_BASELINE_STATS_CSV__'
+  baseline_feature_description: '__SET_IMPROVE1_BASELINE_DESCRIPTION__'
+defaults:
+  python: '${python_llm}'
+  cwd: '${repo}/tests/auto_prompting'
+  env:
+    PYTHONUNBUFFERED: '1'
+    APROMPT_USAGE_LOG: '${job_dir}/usage.jsonl'
+jobs:
+  - &phase12_job
+    id: 'ashrae-improve1-${workflow_variant}-phase12'
+    stage: ashrae.improve1.phase12
+    matrix:
+      workflow_variant: [reference, contract, b-full]
+    script: '${repo}/tests/auto_prompting/run_phase_1_2.py'
+    wall_timeout_seconds: 3600
+    yaml_inputs:
+      task_vars:
+        source: '${repo}/tests/auto_prompting/templates/energy_improve1_context.yaml'
+        overrides:
+          variables:
+            workflow_variant: '${workflow_variant}'
+    args: &phase12_args
+      --template: '${phase12_templates.${workflow_variant}}'
+      --task-vars: '${yaml_inputs.task_vars}'
+      --run-dir: '${job_dir}/result'
+      --workflow-variant: '${workflow_variant}'
+      --preserve-assembler-plans: true
+      --record-raw-responses: true
+      --model-meta: gpt5.1
+      --model: '${improve_model}'
+      --reasoning-effort: '${improve_reasoning_effort}'
+      --max-output-tokens: 32768
+      --request-timeout-seconds: '${improve_request_timeout_seconds}'
+      --api-max-retries: '${improve_api_max_retries}'
+      --num-experts: 4
+      --max-rounds: 5
+      --max-refine-count: 1
+      --feature-plan-web-search: true
+      --assembler-web-search: true
+      --non-interactive: true
+    inputs:
+      - '${repo}/tests/auto_prompting/templates/energy_improve1_context.yaml'
+      - '${repo}/experiments/ashrae/shared_context_bindings.json'
+      - '${phase12_templates.${workflow_variant}}'
+      - '${repo}/tests/auto_prompting/aprompt/topic_to_code_orchestrator.py'
+      - '${repo}/tests/auto_prompting/aprompt/contracts.py'
+      - '${repo}/tests/auto_prompting/aprompt/plan_review.py'
+      - '${repo}/tests/auto_prompting/aprompt/topic_replay.py'
+      - '${repo}/tests/auto_prompting/aprompt/recording.py'
+    outputs:
+      extractor: '${job_dir}/result/assembled_feature_function.py'
+      mapping: '${job_dir}/result/expert_feature_mapping.yaml'
+      topics: '${job_dir}/result/final_topics.yaml'
+      topic_prefix: '${job_dir}/result/topic_formation_state.json'
+      plans: '${job_dir}/result/expert_feature_plans.yaml'
+      task_vars: '${yaml_inputs.task_vars}'
+      runtime_bindings: '${job_dir}/result/runtime_bindings.json'
+  # A B-fixed ablation must reuse A's exact topic/message prefix. A missing
+  # prefix is an explicit plan warning instead of silently drawing new topics.
+  - <<: *phase12_job
+    id: ashrae-improve1-b-fixed-phase12
+    matrix:
+      workflow_variant: [b-fixed]
+    args:
+      <<: *phase12_args
+      --topic-state-from: '${matched_topic_state}'
+    inputs:
+      - '${matched_topic_state}'
+      - '${repo}/tests/auto_prompting/templates/energy_improve1_context.yaml'
+      - '${repo}/experiments/ashrae/shared_context_bindings.json'
+      - '${repo}/tests/auto_prompting/templates/template_phase2_improve1.yaml'
+      - '${repo}/tests/auto_prompting/aprompt/topic_to_code_orchestrator.py'
+      - '${repo}/tests/auto_prompting/aprompt/contracts.py'
+      - '${repo}/tests/auto_prompting/aprompt/plan_review.py'
+      - '${repo}/tests/auto_prompting/aprompt/topic_replay.py'
+      - '${repo}/tests/auto_prompting/aprompt/recording.py'
+  - id: ashrae-improve1-phase3
+    stage: ashrae.improve1.phase3
+    script: '${repo}/tests/auto_prompting/run_phase_3.py'
+    wall_timeout_seconds: 1800
+    yaml_inputs:
+      task_vars:
+        source: '${repo}/tests/auto_prompting/templates/energy_improve1_context.yaml'
+        overrides:
+          variables:
+            workflow_variant: '${workflow_variant}'
+    args:
+      --phase12-run-dir: '${phase12_run_dir}'
+      --task-vars: '${yaml_inputs.task_vars}'
+      --expert-stats-csv: '${expert_stats_csv}'
+      --baseline-stats-csv: '${baseline_stats_csv}'
+      --baseline-feature-description: '${baseline_feature_description}'
+      --evaluator-template: '${repo}/tests/auto_prompting/templates/template_phase3_evaluator_general.yaml'
+      --expert-template: '${repo}/tests/auto_prompting/templates/template_phase3_expert_correction.yaml'
+      --assembler-template: '${phase12_templates.${workflow_variant}}'
+      --workflow-variant: '${workflow_variant}'
+      --validate-contract: '${validate_contract.${workflow_variant}}'
+      --preserve-assembler-plans: true
+      --record-raw-responses: true
+      --reuse-unchanged-assembly: true
+      --output-dir: '${job_dir}/result'
+      --model-meta: gpt5.1
+      --model: '${improve_model}'
+      --reasoning-effort: '${improve_reasoning_effort}'
+      --max-output-tokens: 32768
+      --request-timeout-seconds: '${improve_request_timeout_seconds}'
+      --api-max-retries: '${improve_api_max_retries}'
+      --non-interactive: true
+    inputs:
+      - '${phase12_run_dir}/final_topics.yaml'
+      - '${phase12_run_dir}/expert_feature_plans.yaml'
+      - '${phase12_run_dir}/expert_code_pieces.yaml'
+      - '${phase12_run_dir}/expert_feature_mapping.yaml'
+      - '${expert_stats_csv}'
+      - '${baseline_stats_csv}'
+      - '${baseline_feature_description}'
+      - '${repo}/tests/auto_prompting/templates/energy_improve1_context.yaml'
+      - '${repo}/experiments/ashrae/shared_context_bindings.json'
+      - '${phase12_templates.${workflow_variant}}'
+      - '${repo}/tests/auto_prompting/aprompt/phase3_orchestrator.py'
+      - '${repo}/tests/auto_prompting/aprompt/recording.py'
+    outputs:
+      extractor: '${job_dir}/result/assembled_feature_function.py'
+      mapping: '${job_dir}/result/expert_feature_mapping.yaml'
+      corrections: '${job_dir}/result/expert_corrections.yaml'
+      runtime_bindings: '${job_dir}/result/runtime_bindings.json'
